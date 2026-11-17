@@ -109,6 +109,7 @@ const AllClients = () => {
   const [deleteId, setDeleteId] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [search, setSearch] = useState("");
+  const [selectedLeadStatus, setSelectedLeadStatus] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
 
@@ -194,18 +195,23 @@ const AllClients = () => {
   };
 
   const filtered = useMemo(() => {
-    const s = search.toLowerCase();
-    return clients.filter((c) => {
-      const reqText = toReqArray(c.requirement).join(" ").toLowerCase();
-      const match =
-        c.name?.toLowerCase().includes(s) ||
-        c.mobile?.toLowerCase().includes(s) ||
-        c.email?.toLowerCase().includes(s) ||
-        c.lead?.toLowerCase().includes(s) ||
-        reqText.includes(s);
-      return match;
+    const query = search.trim().toLowerCase();
+    return clients.filter((client) => {
+      const requirementText = toReqArray(client.requirement).join(" ").toLowerCase();
+      const matchesSearch =
+        !query ||
+        [client.name, client.mobile, client.email, client.lead, requirementText]
+          .some((value) => String(value ?? "").toLowerCase().includes(query));
+
+      const status = normalizeLeadStatus(
+        client.leadStatus || client.status || client.lead
+      );
+      const matchesStatus =
+        selectedLeadStatus === "All" || status === selectedLeadStatus;
+
+      return matchesSearch && matchesStatus;
     });
-  }, [search, clients]);
+  }, [clients, search, selectedLeadStatus]);
 
   const totalPages = Math.ceil(filtered.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
@@ -213,7 +219,7 @@ const AllClients = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, itemsPerPage]);
+  }, [search, itemsPerPage, selectedLeadStatus]);
 
   const exportToExcel = () => {
     const ws = XLSX.utils.json_to_sheet(
@@ -224,6 +230,7 @@ const AllClients = () => {
         Address: c.address,
         "Lead Source": c.lead,
         Requirements: toReqArray(c.requirement).join(", "),
+        "Lead Status": normalizeLeadStatus(c.leadStatus || c.status || c.lead),
         Created: new Date(c.createdAt).toLocaleDateString(),
       })),
     );
@@ -378,6 +385,40 @@ const AllClients = () => {
             </div>
           ))}
         </div>
+
+        {/* Lead Status navigation — filters client cards without changing routes */}
+        <nav aria-label="Filter clients by lead status" className="mb-5">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-teal-100 bg-white p-3 shadow-sm">
+            {[
+              { label: "All Clients", value: "All", count: clients.length },
+              { label: "Running", value: "Running", count: leadStats.running },
+              { label: "Converted", value: "Converted", count: leadStats.converted },
+              { label: "Cancelled", value: "Cancelled", count: leadStats.cancelled },
+            ].map((item) => {
+              const active = selectedLeadStatus === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setSelectedLeadStatus(item.value)}
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 ${
+                    active
+                      ? "bg-teal-600 text-white shadow-md shadow-teal-600/20"
+                      : "border border-gray-200 bg-white text-gray-600 hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700"
+                  }`}
+                >
+                  {item.label}
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                    active ? "bg-white/20 text-white" : "bg-gray-100 text-gray-600"
+                  }`}>
+                    {item.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
         <div className="card rounded-2xl p-4 mb-6">
           <div className="flex items-center justify-between mb-3">
