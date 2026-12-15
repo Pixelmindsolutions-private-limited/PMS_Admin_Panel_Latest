@@ -18,11 +18,9 @@ import {
   MdWarning
 } from 'react-icons/md';
 import { FaUsersCog } from 'react-icons/fa';
+import { getAuthorizationHeaders } from "../../../utils/Auth";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api/admin-staff";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const EmployeeAccessList = () => {
   const navigate = useNavigate();
@@ -47,7 +45,7 @@ const EmployeeAccessList = () => {
     try {
       const response = await fetch(API_BASE_URL, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
       });
@@ -136,7 +134,7 @@ const EmployeeAccessList = () => {
       const response = await fetch(`${API_BASE_URL}/delete`, {
         method: 'DELETE',
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({

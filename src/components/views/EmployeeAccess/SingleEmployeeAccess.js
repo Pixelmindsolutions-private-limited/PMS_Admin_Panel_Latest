@@ -33,11 +33,9 @@ import {
     MdDownload,
     Md1kPlus,
 } from 'react-icons/md';
+import { getAuthorizationHeaders, getLoginDetails } from "../../../utils/Auth";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api/admin-staff";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 // Menu items for module permissions with detailed items
 const menuItems = [
@@ -71,6 +69,15 @@ const menuItems = [
         icon: <MdFolder />,
         items: [
             { name: 'All Projects', permission: ['add', 'view', 'edit', 'delete', 'export'] }
+        ]
+    },
+    {
+        id: 'workSession',
+        label: 'Work Sessions',
+        icon: <MdTimelapse />,
+        items: [
+            { name: 'All Work Sessions', permission: ['add', 'view', 'edit', 'delete', 'export'] },
+            { name: 'Weekly Work Session Report', permission: ['view', 'export'] }
         ]
     },
     {
@@ -164,7 +171,7 @@ const SingleEmployeeAccess = () => {
         try {
             const response = await fetch(`${API_BASE_URL}/me?staffId=${staffId}`, {
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
             });
@@ -191,7 +198,7 @@ const SingleEmployeeAccess = () => {
         try {
             const response = await fetch(`${API_BASE_URL}/projectslist`, {
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
             });
@@ -219,7 +226,7 @@ const SingleEmployeeAccess = () => {
 
             const response = await fetch(url, {
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
             });
@@ -513,6 +520,7 @@ const SingleEmployeeAccess = () => {
         if (!employee) return;
 
         setSaving(true);
+        const adminDetails = getLoginDetails();
 
         // Build the payload matching the API structure
         const payload = {
@@ -535,7 +543,7 @@ const SingleEmployeeAccess = () => {
             const response = await fetch(`${API_BASE_URL}/update-permissions`, {
                 method: "PUT",
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify(payload),

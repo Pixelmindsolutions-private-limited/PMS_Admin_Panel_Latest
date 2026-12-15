@@ -23,11 +23,9 @@ import {
   Download,
   IndianRupee // Added IndianRupee icon
 } from "lucide-react";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_URL = "https://pmsbackend.pixelmindsolutions.com/api/staff";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const DEFAULT_ROLES = [
   "Admin",
@@ -120,7 +118,7 @@ const EditStaff = () => {
   const fetchMetadata = async () => {
     try {
       const response = await fetch(`${API_URL}/metadata`, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await response.json();
 
@@ -137,7 +135,7 @@ const EditStaff = () => {
   const fetchStaff = async () => {
     try {
       const res = await fetch(`${API_URL}/${id}`, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await res.json();
 
@@ -179,7 +177,7 @@ const EditStaff = () => {
   const fetchDocuments = async (employeeId) => {
     try {
       const res = await fetch(`${API_URL}/documents/employee/${employeeId}`, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await res.json();
 
@@ -244,7 +242,7 @@ const EditStaff = () => {
       const response = await fetch(`${API_URL}/documents/upload/${currentEmployeeId}`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
         body: formDataToSend,
       });
@@ -272,7 +270,7 @@ const EditStaff = () => {
     try {
       const response = await fetch(`${API_URL}/documents/${documentId}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
 
       const data = await response.json();
@@ -354,7 +352,7 @@ const EditStaff = () => {
       const response = await fetch(updateUrl, {
         method: "PUT",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
         body: formDataToSend,
       });

@@ -7,6 +7,7 @@ import {
 import { getAuthHeaders, API_BASE_URL } from '../../utils/Auth';
 import * as XLSX from 'xlsx';
 import SingleEmployeeLiveTrackerModal from './SingleEmployeeLiveTrackerModal';
+import { hasEmployeePermission } from '../../utils/employeeAccess';
 
 // =====================================================================
 // DELAY HELPERS
@@ -15,6 +16,8 @@ import SingleEmployeeLiveTrackerModal from './SingleEmployeeLiveTrackerModal';
 // (idle_end.duration is only whole minutes, so it hides short delays).
 // =====================================================================
 const IST_TZ = 'Asia/Kolkata';
+const can = (action) =>
+  hasEmployeePermission("workSession", "All Work Sessions", action);
 
 const DELAY_REQUEST_TYPE_LABELS = {
   idle_delay: 'Idle / Away',
@@ -257,6 +260,7 @@ const DelayRequestsPanel = ({
     setSelected(allPendingSelected ? [] : pendingOnPage);
 
   const reviewOne = async (id, action) => {
+    if (!can("edit")) return;
     setBusyId(id);
     setNotice(null);
 
@@ -286,6 +290,7 @@ const DelayRequestsPanel = ({
   };
 
   const reviewSelected = async (action) => {
+    if (!can("edit")) return;
     if (!selected.length) return;
 
     setBulkBusy(true);
@@ -497,7 +502,7 @@ const DelayRequestsPanel = ({
                   {/* Employee + Status */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      {isPending && (
+                      {can("edit") && isPending && (
                         <input
                           type="checkbox"
                           className="accent-teal-600 mt-1 shrink-0"
@@ -607,7 +612,7 @@ const DelayRequestsPanel = ({
         </div>
 
         {/* Bulk Actions */}
-        {selected.length > 0 && (
+        {can("edit") && selected.length > 0 && (
           <div className="px-3 sm:px-5 py-3 border-t border-slate-100 bg-teal-50/60 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
             <span className="text-xs font-extrabold text-teal-900 whitespace-nowrap">
               {selected.length} selected
@@ -952,6 +957,7 @@ const WorkSessionHistory = () => {
   }, []);
 
   const openDelayPanel = ({ sessionId = '', employeeId = '', title = '' } = {}) => {
+    if (!can("edit")) return;
     setDelayPanel({ sessionId, employeeId, title });
   };
 
@@ -1123,6 +1129,7 @@ const WorkSessionHistory = () => {
     : enrichedSessions;
 
   const exportToExcel = () => {
+    if (!can("export")) return;
     const exportData = filteredSessions.map(s => ({
       'Employee ID': s.employeeId,
       'Employee Name': s.employeeName,
@@ -1218,23 +1225,27 @@ const WorkSessionHistory = () => {
           </div>
 
           <div className="flex flex-wrap gap-2.5">
-            <button
-              onClick={() => openDelayPanel()}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-amber-300 bg-amber-50/60 text-amber-800 hover:bg-amber-100/70 font-bold text-xs cursor-pointer shadow-xs"
-            >
-              <ClipboardList size={14} /> Delay Requests
-              {pendingDelayCount > 0 && (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">
-                  {pendingDelayCount}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={exportToExcel}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-emerald-300 bg-emerald-50/50 text-emerald-800 hover:bg-emerald-100/60 font-bold text-xs cursor-pointer shadow-xs"
-            >
-              <Download size={14} /> Export Excel
-            </button>
+            {can("edit") && (
+              <button
+                onClick={() => openDelayPanel()}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-amber-300 bg-amber-50/60 text-amber-800 hover:bg-amber-100/70 font-bold text-xs cursor-pointer shadow-xs"
+              >
+                <ClipboardList size={14} /> Delay Requests
+                {pendingDelayCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                    {pendingDelayCount}
+                  </span>
+                )}
+              </button>
+            )}
+            {can("export") && (
+              <button
+                onClick={exportToExcel}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-emerald-300 bg-emerald-50/50 text-emerald-800 hover:bg-emerald-100/60 font-bold text-xs cursor-pointer shadow-xs"
+              >
+                <Download size={14} /> Export Excel
+              </button>
+            )}
             <button
               onClick={handleRefresh}
               disabled={refreshing}
@@ -1424,18 +1435,20 @@ const WorkSessionHistory = () => {
                               >
                                 <Activity size={12} /> Track Live
                               </button>
-                              <button
-                                onClick={() =>
-                                  openDelayPanel({
-                                    sessionId: s._id,
-                                    employeeId: s.employeeId,
-                                    title: `${s.employeeName} - ${formatDate(s.date)}`,
-                                  })
-                                }
-                                className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                              >
-                                <ClipboardList size={12} /> Delays
-                              </button>
+                              {can("edit") && (
+                                <button
+                                  onClick={() =>
+                                    openDelayPanel({
+                                      sessionId: s._id,
+                                      employeeId: s.employeeId,
+                                      title: `${s.employeeName} - ${formatDate(s.date)}`,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                                >
+                                  <ClipboardList size={12} /> Delays
+                                </button>
+                              )}
                               <button
                                 onClick={() => { setSelectedSession(s); setShowModal(true); }}
                                 className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
@@ -1567,19 +1580,21 @@ const WorkSessionHistory = () => {
                 )}
               </div>
 
-              <button
-                onClick={() => {
-                  setShowModal(false);
-                  openDelayPanel({
-                    sessionId: selectedSession._id,
-                    employeeId: selectedSession.employeeId,
-                    title: `${selectedSession.employeeName} - ${formatDate(selectedSession.date)}`,
-                  });
-                }}
-                className="mt-2 w-full py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <ClipboardList size={13} /> Review delay requests
-              </button>
+              {can("edit") && (
+                <button
+                  onClick={() => {
+                    setShowModal(false);
+                    openDelayPanel({
+                      sessionId: selectedSession._id,
+                      employeeId: selectedSession.employeeId,
+                      title: `${selectedSession.employeeName} - ${formatDate(selectedSession.date)}`,
+                    });
+                  }}
+                  className="mt-2 w-full py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ClipboardList size={13} /> Review delay requests
+                </button>
+              )}
             </details>
 
             <button

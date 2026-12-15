@@ -27,29 +27,32 @@ export const API_BASE = "https://pmsbackend.pixelmindsolutions.com/api" ;
 
 export const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api" ;
 
-const getAuthToken = () => {
-  for (const key of ["loginDetails", "loginDetails"]) {
-    try {
-      const details = JSON.parse(sessionStorage.getItem(key) || "null");
-      if (details?.token) return details.token;
-    } catch (error) {
-      console.error(`Error reading ${key} from sessionStorage:`, error);
-    }
+export const getLoginDetails = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem("loginDetails") || "null");
+  } catch (error) {
+    console.error("Error reading login details from sessionStorage:", error);
+    return null;
   }
+};
 
-  return null;
+export const getAuthToken = () => getLoginDetails()?.token || null;
+
+export const getAuthorizationHeaders = () => {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
 export const getAuthHeaders = () => {
-  const token = getAuthToken();
+  const authorizationHeaders = getAuthorizationHeaders();
 
-  if (!token) {
+  if (!authorizationHeaders.Authorization) {
     console.warn("No auth token found in sessionStorage");
     return {};
   }
 
   return {
-    "Authorization": `Bearer ${token}`,
+    ...authorizationHeaders,
     "Content-Type": "application/json"
   };
 };

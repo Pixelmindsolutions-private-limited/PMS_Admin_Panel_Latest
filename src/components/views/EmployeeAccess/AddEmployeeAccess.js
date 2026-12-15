@@ -33,11 +33,9 @@ import {
   MdInfo,
   Md1kPlus,
 } from 'react-icons/md';
+import { getAuthorizationHeaders, getLoginDetails } from "../../../utils/Auth";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api/admin-staff";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 // Menu items for module permissions with detailed items
 const menuItems = [
@@ -59,7 +57,7 @@ const menuItems = [
   },
   {
     id: 'clients',
-    label: 'Clients',
+    label: 'Leads',
     icon: <MdFolder />,
     items: [
       { name: 'All Clients', permission: ['add', 'view', 'edit', 'delete', 'export'] }
@@ -71,6 +69,15 @@ const menuItems = [
     icon: <MdFolder />,
     items: [
       { name: 'All Projects', permission: ['add', 'view', 'edit', 'delete', 'export'] }
+    ]
+  },
+  {
+    id: 'workSession',
+    label: 'Work Session',
+    icon: <MdTimelapse />,
+    items: [
+      { name: 'All Work Sessions', permission: ['add', 'view', 'edit', 'delete', 'export'] },
+      { name: 'Weekly Work Session Report', permission: ['view', 'export'] }
     ]
   },
   {
@@ -171,7 +178,7 @@ const AddEmployeeAccess = () => {
     try {
       const response = await fetch(`${API_BASE_URL}/available-staff`, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
       });
@@ -200,7 +207,7 @@ const AddEmployeeAccess = () => {
     try {
       const response = await fetch(`${API_BASE_URL}/projectslist`, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
       });
@@ -249,6 +256,7 @@ const AddEmployeeAccess = () => {
     }
 
     setSubmitting(true);
+    const adminDetails = getLoginDetails();
 
     // Build module permissions in the required format
     const modulePermissions = menuItems.map(menuItem => {
@@ -284,7 +292,7 @@ const AddEmployeeAccess = () => {
       const response = await fetch(`${API_BASE_URL}/assign-permissions`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),

@@ -2,11 +2,9 @@ import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import { UserPlus, X, CheckCircle, AlertCircle, Loader } from "lucide-react";
-import { API_BASE } from "../../utils/Auth";
+import { API_BASE, getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_URL = `${API_BASE}/clients`;
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const REQUIREMENT_OPTIONS = [
   "Static Website",
@@ -186,7 +184,7 @@ const AddClient = () => {
       const response = await fetch(API_URL, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),

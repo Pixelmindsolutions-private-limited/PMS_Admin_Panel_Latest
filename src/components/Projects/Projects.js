@@ -4,6 +4,7 @@ import { MdEdit, MdDelete, MdVisibility, MdDownload, MdRefresh, MdAdd, MdGridVie
 import { FaMobileAlt, FaEnvelope, FaSearch, FaFilter, FaFolderOpen, FaCalendarAlt, FaRupeeSign } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { API_BASE } from '../../utils/Auth';
+import { hasEmployeePermission } from '../../utils/employeeAccess';
 
 const API_URL = `${API_BASE}/projects`;
 const CLIENTS_API_URL = `${API_BASE}/clients`;
@@ -67,8 +68,15 @@ const isConvertedLead = (client) => ['converted', 'conversion', 'converted lead'
 );
 
 /* ── PROJECT CARD ── */
-const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView, canEdit, canDelete }) => {
+const ProjectCard = ({
+  p, idx, onView, onEdit, onDelete, onStatusChange,
+  canView, canEdit, canDelete,
+  canViewClient, canEditClient, canDeleteClient,
+}) => {
   const isClient = p.recordType === 'client';
+  const canViewRecord = isClient ? canViewClient : canView;
+  const canEditRecord = isClient ? canEditClient : canEdit;
+  const canDeleteRecord = isClient ? canDeleteClient : canDelete;
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 flex flex-col h-full">
@@ -85,7 +93,7 @@ const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView
         </div>
         {isClient ? (
           <span className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">{p.leadStatus || 'Converted'}</span>
-        ) : <select
+        ) : canEditRecord ? <select
           value={p.status || 'active'}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => onStatusChange(p._id, e.target.value)}
@@ -96,7 +104,11 @@ const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView
           <option value="on hold">On Hold</option>
           <option value="completed">Completed</option>
           <option value="cancelled">Cancelled</option>
-        </select>}
+        </select> : (
+          <span className={`shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border capitalize ${statusColor(p.status)}`}>
+            {p.status || 'active'}
+          </span>
+        )}
       </div>
       <div className="mx-4 h-px bg-gray-50" />
       <div className="p-4 grid grid-cols-2 gap-y-2.5 gap-x-3 flex-1">
@@ -126,7 +138,7 @@ const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView
 
       {/* ── ACTION BUTTONS ── */}
       <div className="p-3 flex items-center gap-2">
-        {canView && (
+        {canViewRecord && (
           <button
             onClick={() => onView(p._id, isClient)}
             className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-sm transition-all hover:scale-[1.02]"
@@ -135,7 +147,7 @@ const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView
             View
           </button>
         )}
-        {canEdit && (
+        {canEditRecord && (
           <button
             onClick={() => onEdit(p._id, isClient)}
             className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-sm transition-all hover:scale-[1.02]"
@@ -144,7 +156,7 @@ const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView
             Edit
           </button>
         )}
-        {canDelete && (
+        {canDeleteRecord && (
           <button
             onClick={() => onDelete(p._id, isClient)}
             className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-sm transition-all hover:scale-[1.02]"
@@ -161,15 +173,15 @@ const ProjectCard = ({ p, idx, onView, onEdit, onDelete, onStatusChange, canView
 /* ── MAIN COMPONENT ── */
 const Projects = () => {
   const navigate = useNavigate();
-  const loginDetails = getLoginDetails();
-  const permission = loginDetails?.modulePermissions?.find((item) => item.component === "projects");
-  const access = permission?.items?.[0]?.permission || [];
-  const isAdmin = String(loginDetails?.role || "").toLowerCase() === "admin";
-  const canView = isAdmin || access.includes("view");
-  const canEdit = isAdmin || access.includes("edit");
-  const canDelete = isAdmin || access.includes("delete");
-  const canExport = isAdmin || access.includes("export");
-  const canAdd = isAdmin || access.includes("add");
+  const canView = hasEmployeePermission("projects", "All Projects", "view");
+  const canEdit = hasEmployeePermission("projects", "All Projects", "edit");
+  const canDelete = hasEmployeePermission("projects", "All Projects", "delete");
+  const canExportProjects = hasEmployeePermission("projects", "All Projects", "export");
+  const canAdd = hasEmployeePermission("projects", "All Projects", "add");
+  const canViewClients = hasEmployeePermission("clients", "All Clients", "view");
+  const canEditClients = hasEmployeePermission("clients", "All Clients", "edit");
+  const canDeleteClients = hasEmployeePermission("clients", "All Clients", "delete");
+  const canExportClients = hasEmployeePermission("clients", "All Clients", "export");
 
   const [projects, setProjects] = useState([]);
   const [convertedClients, setConvertedClients] = useState([]);
@@ -249,6 +261,11 @@ const Projects = () => {
 
   /* ── OPEN DELETE CONFIRM ── */
   const handleDelete = (id, isClient = false) => {
+    if (!hasEmployeePermission(
+      isClient ? "clients" : "projects",
+      isClient ? "All Clients" : "All Projects",
+      "delete",
+    )) return;
     const project = isClient ? convertedClients.find((c) => c._id === id) : projects.find((p) => p._id === id);
     setConfirmDelete({
       _id: id,
@@ -259,6 +276,11 @@ const Projects = () => {
 
   /* ── CONFIRM DELETE (single by ID) ── */
   const confirmDeleteProject = async () => {
+    if (!hasEmployeePermission(
+      confirmDelete?.recordType === 'client' ? "clients" : "projects",
+      confirmDelete?.recordType === 'client' ? "All Clients" : "All Projects",
+      "delete",
+    )) return;
     if (!confirmDelete?._id) return;
 
     const id = confirmDelete._id;
@@ -292,6 +314,7 @@ const Projects = () => {
 
   /* ── BULK DELETE (kept for reference) ── */
   const handleBulkDelete = async () => {
+    if (!canDelete) return;
     if (deleteIds.length === 0) return;
     if (!window.confirm(`Delete ${deleteIds.length} selected project(s)?`)) return;
 
@@ -317,6 +340,7 @@ const Projects = () => {
 
   /* ── STATUS CHANGE ── */
   const handleStatusChange = async (id, newStatus) => {
+    if (!canEdit) return;
     const prev = projects.find(p => p._id === id);
     if (!prev) return;
 
@@ -356,7 +380,7 @@ const Projects = () => {
 
       return searchMatch && categoryMatch && statusMatch;
     });
-    const clientResults = convertedClients.filter((client) => {
+    const clientResults = (canViewClients ? convertedClients : []).filter((client) => {
       const searchMatch = !s || client.name?.toLowerCase().includes(s) ||
         client.mobile?.toLowerCase().includes(s) || client.email?.toLowerCase().includes(s) ||
         (Array.isArray(client.requirement) ? client.requirement.join(' ') : client.requirement || '').toLowerCase().includes(s);
@@ -365,7 +389,7 @@ const Projects = () => {
       return searchMatch && categoryMatch && statusMatch;
     }).map((client) => ({ ...client, recordType: 'client' }));
     return [...projectResults, ...clientResults];
-  }, [search, categoryFilter, statusFilter, projects, convertedClients]);
+  }, [search, categoryFilter, statusFilter, projects, convertedClients, canViewClients]);
 
   /* ── PAGINATION ── */
   const perPage = viewMode === 'card' ? itemsPerPage : itemsPerPage;
@@ -387,7 +411,11 @@ const Projects = () => {
 
   /* ── EXPORT ── */
   const exportToExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(filtered.map(p => p.recordType === 'client' ? ({
+    const exportableRecords = filtered.filter((record) =>
+      record.recordType === 'client' ? canExportClients : canExportProjects
+    );
+    if (exportableRecords.length === 0) return;
+    const ws = XLSX.utils.json_to_sheet(exportableRecords.map(p => p.recordType === 'client' ? ({
       'Record Type': 'Converted Lead',
       'Project ID': '',
       'Project Name': p.name || '',
@@ -510,7 +538,7 @@ const Projects = () => {
                 <span className="hidden sm:inline">Table</span>
               </button>
             </div>
-            {canExport && (
+            {(canExportProjects || (canViewClients && canExportClients)) && (
               <button onClick={exportToExcel}
                 className="flex items-center gap-1.5 px-3 sm:px-4 py-2.5 bg-white rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-600 font-semibold text-xs sm:text-sm transition-all shadow-sm flex-1 sm:flex-none justify-center">
                 <MdDownload size={16} /> Export
@@ -641,6 +669,9 @@ const Projects = () => {
                         canView={canView}
                         canEdit={canEdit}
                         canDelete={canDelete}
+                        canViewClient={canViewClients}
+                        canEditClient={canEditClients}
+                        canDeleteClient={canDeleteClients}
                       />
                     ))}
                   </div>
@@ -704,29 +735,33 @@ const Projects = () => {
                             </div>
                           </td>
                           <td className="py-3 px-3 sm:px-4">
-                            {p.recordType === 'client' ? <span className="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700">{p.leadStatus || 'Converted'}</span> : <select value={p.status || 'active'} onChange={(e) => handleStatusChange(p._id, e.target.value)}
+                            {p.recordType === 'client' ? <span className="px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700">{p.leadStatus || 'Converted'}</span> : canEdit ? <select value={p.status || 'active'} onChange={(e) => handleStatusChange(p._id, e.target.value)}
                               className={`border rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer appearance-none bg-transparent ${statusColor(p.status)}`}>
                               <option value="active">Active</option>
                               <option value="on hold">On Hold</option>
                               <option value="completed">Completed</option>
                               <option value="cancelled">Cancelled</option>
-                            </select>}
+                            </select> : (
+                              <span className={`border rounded-lg px-2 py-1 text-xs font-semibold capitalize ${statusColor(p.status)}`}>
+                                {p.status || 'active'}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-3 sm:px-4">
                             <div className="flex items-center gap-1">
-                              {canView && (
+                              {(p.recordType === 'client' ? canViewClients : canView) && (
                                 <button onClick={() => navigate(p.recordType === 'client' ? `/client/${p._id}` : `/projects/${p._id}`)}
                                   className="w-7 h-7 rounded-lg flex items-center justify-center transition-all hover:scale-110 bg-teal-50 hover:bg-teal-100 text-teal-600" title="View">
                                   <MdVisibility size={15} />
                                 </button>
                               )}
-                              {canEdit && (
+                              {(p.recordType === 'client' ? canEditClients : canEdit) && (
                                 <button onClick={() => navigate(p.recordType === 'client' ? `/edit-client/${p._id}` : `/edit-project/${p._id}`)}
                                   className="w-7 h-7 rounded-lg flex items-center justify-center transition-all hover:scale-110 bg-blue-50 hover:bg-blue-100 text-blue-600" title="Edit">
                                   <MdEdit size={15} />
                                 </button>
                               )}
-                              {canDelete && (
+                              {(p.recordType === 'client' ? canDeleteClients : canDelete) && (
                                 <button onClick={() => handleDelete(p._id, p.recordType === 'client')}
                                   className="w-7 h-7 rounded-lg flex items-center justify-center transition-all hover:scale-110 bg-red-50 hover:bg-red-100 text-red-500" title="Delete">
                                   <MdDelete size={15} />

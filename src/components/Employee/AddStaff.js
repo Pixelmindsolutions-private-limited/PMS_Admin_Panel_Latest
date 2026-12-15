@@ -21,11 +21,9 @@ import {
   Loader,
   IndianRupee,
 } from "lucide-react";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api/staff";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const AddStaff = () => {
   const navigate = useNavigate();
@@ -577,7 +575,7 @@ const AddStaff = () => {
       const response = await fetch(`${API_BASE_URL}/create`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
         body: formDataToSend,
       });

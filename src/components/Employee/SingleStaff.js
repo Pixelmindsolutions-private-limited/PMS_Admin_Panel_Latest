@@ -13,11 +13,12 @@ import {
   MdAttachMoney, // Added for Salary
 } from "react-icons/md";
 import { FaUserTie, FaIdCard, FaFileAlt, FaPrint } from "react-icons/fa";
+import { hasEmployeePermission } from "../../utils/employeeAccess";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_URL = "https://pmsbackend.pixelmindsolutions.com/api/staff";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
+const can = (action) =>
+  hasEmployeePermission("staffManagement", "All Staff", action);
 
 const StaffDetails = () => {
   const { id } = useParams();
@@ -40,7 +41,7 @@ const StaffDetails = () => {
 
       const response = await fetch(`${API_URL}/${id}`, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
       });
@@ -71,7 +72,7 @@ const StaffDetails = () => {
 
       const response = await fetch(`${API_URL}/documents/employee/${employeeId}`, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
       });
@@ -147,6 +148,7 @@ const StaffDetails = () => {
   };
 
   const handleDownload = async (url, fileName) => {
+    if (!can("export")) return;
     const response = await fetch(url);
     const blob = await response.blob();
 
@@ -243,13 +245,15 @@ const StaffDetails = () => {
           </button>
 
           <div className="flex items-center gap-2.5">
-            <Link
-              to={`/staff/edit/${staff.employeeId}`}
-              className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl shadow-sm hover:bg-teal-700 transition-colors"
-            >
-              <MdEdit className="text-base" />
-              <span className="hidden sm:inline">Edit Staff</span>
-            </Link>
+            {can("edit") && (
+              <Link
+                to={`/staff/edit/${staff.employeeId}`}
+                className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-semibold bg-teal-600 text-white rounded-xl shadow-sm hover:bg-teal-700 transition-colors"
+              >
+                <MdEdit className="text-base" />
+                <span className="hidden sm:inline">Edit Staff</span>
+              </Link>
+            )}
           </div>
         </div>
 
@@ -553,14 +557,16 @@ const StaffDetails = () => {
                           )}
                         </div>
                       </div>
-                      <MdDownload
-                        onClick={() =>
-                          handleDownload(
-                            doc.filePath,
-                            doc.fileName || doc.documentName || "document"
-                          )
-                        }
-                        className="text-gray-400 group-hover:text-teal-600 shrink-0 ml-2 transition-colors text-lg" />
+                      {can("export") && (
+                        <MdDownload
+                          onClick={() =>
+                            handleDownload(
+                              doc.filePath,
+                              doc.fileName || doc.documentName || "document"
+                            )
+                          }
+                          className="text-gray-400 group-hover:text-teal-600 shrink-0 ml-2 transition-colors text-lg" />
+                      )}
                     </a>
                   ))}
                 </div>

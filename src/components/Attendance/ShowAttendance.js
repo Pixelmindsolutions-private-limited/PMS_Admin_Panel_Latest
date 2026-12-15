@@ -14,6 +14,7 @@ import {
   FaUserCheck, FaUserTimes, FaUmbrellaBeach, FaUsers,
 } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 ChartJS.register(
   CategoryScale, LinearScale, BarElement,
@@ -25,17 +26,7 @@ ChartJS.register(
 /* ──────────────────────────────────────────── */
 const STATS_API = "https://pmsbackend.pixelmindsolutions.com/api/attendance/stats";
 
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-
-const AUTH_TOKEN = loginDetails?.token;
-
-const permission = loginDetails?.modulePermissions?.find(
-  (item) => item.component === "clients"
-);
-
-const access = permission?.items?.[0]?.permission || [];
-
-const authHeaders = () => ({ Authorization: `Bearer ${AUTH_TOKEN}` });
+const authHeaders = () => getAuthorizationHeaders();
 
 /* ──────────────────────────────────────────── */
 /*  HELPERS                                     */

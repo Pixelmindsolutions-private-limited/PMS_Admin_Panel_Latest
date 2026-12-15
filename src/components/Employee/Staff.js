@@ -23,6 +23,7 @@ import {
   MdGridView,
 } from "react-icons/md";
 import { useLocation } from "react-router-dom";
+import { hasEmployeePermission } from "../../utils/employeeAccess";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api/staff" || "https://pmsbackend.pixelmindsolutions.com/api/staff";
 
@@ -34,24 +35,10 @@ const getLoginDetails = () => {
   }
 };
 
-const getStaffAccess = () => {
-  const loginDetails = getLoginDetails();
-  const permission = loginDetails?.modulePermissions?.find(
-    (item) => item.component === "staffManagement"
-  );
-
-  return permission?.items?.[0]?.permission || [];
-};
-
 const getAuthToken = () => getLoginDetails()?.token;
 
-const can = (action) => {
-  const loginDetails = getLoginDetails();
-  const isAdmin = (loginDetails?.role || "").toLowerCase() === "admin";
-  const access = getStaffAccess();
-
-  return isAdmin || (Array.isArray(access) && access.includes(action));
-};
+const can = (action) =>
+  hasEmployeePermission("staffManagement", "All Staff", action);
 
 const Staff = () => {
   const navigate = useNavigate();
@@ -185,6 +172,7 @@ const Staff = () => {
 
   // Delete staff by employeeId
   const handleDelete = async (employeeId, employeeName) => {
+    if (!can("delete")) return;
     try {
       const response = await fetch(`${API_BASE_URL}/${employeeId}`, {
         method: "DELETE",
@@ -211,6 +199,7 @@ const Staff = () => {
 
   // Export function
   const handleExport = () => {
+    if (!can("export")) return;
     if (filtered.length === 0) {
       alert("No data to export");
       return;

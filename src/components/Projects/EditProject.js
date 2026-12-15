@@ -2,11 +2,10 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
 import { Loader, UserPlus, X } from "lucide-react";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_URL = "https://pmsbackend.pixelmindsolutions.com/api/projects";
 const STAFF_URL = "https://pmsbackend.pixelmindsolutions.com/api/staff/options";
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const DEVELOPMENT_PHASES = [
   { id: "designing", label: "Design" },
@@ -62,7 +61,7 @@ const EditProject = () => {
   const fetchStaff = async () => {
     try {
       const response = await fetch(STAFF_URL, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await response.json();
       if (data.success) setStaff(data.data || []);
@@ -88,7 +87,7 @@ const EditProject = () => {
   const fetchProject = async () => {
     try {
       const response = await fetch(`${API_URL}/${id}`, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await response.json();
 
@@ -217,7 +216,7 @@ const EditProject = () => {
       const response = await fetch(`${API_URL}/${id}`, {
         method: "PUT",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),

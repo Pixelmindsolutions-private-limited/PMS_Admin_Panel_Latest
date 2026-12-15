@@ -2,13 +2,12 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import { FolderPlus, X, CheckCircle, Loader, UserPlus, Megaphone, Clock, ArrowRight, ArrowLeft } from "lucide-react";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_URL = "https://pmsbackend.pixelmindsolutions.com/api/projects/create";
 const CLIENTS_URL = "https://pmsbackend.pixelmindsolutions.com/api/clients/all";
 const STAFF_URL = "https://pmsbackend.pixelmindsolutions.com/api/staff/options";
 const MARKETING_PLANS_URL = "https://pmsbackend.pixelmindsolutions.com/api/digitalmarketing/plans";
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const DEVELOPMENT_PHASES = [
   { id: "designing", label: "Design", defaultDays: 15 },
@@ -114,7 +113,7 @@ const AddProject = () => {
   const fetchClients = async () => {
   try {
     const response = await fetch(CLIENTS_URL, {
-      headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+      headers: getAuthorizationHeaders(),
     });
 
     const data = await response.json();
@@ -136,7 +135,7 @@ const AddProject = () => {
   const fetchStaff = async () => {
     try {
       const response = await fetch(STAFF_URL, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await response.json();
       if (response.ok && data.success && data.data) {
@@ -152,7 +151,7 @@ const AddProject = () => {
   const fetchMarketingPlans = async () => {
     try {
       const response = await fetch(MARKETING_PLANS_URL, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await response.json();
       if (response.ok && data.success && data.data) {
@@ -548,7 +547,7 @@ const AddProject = () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
         body: JSON.stringify(payload),
       });

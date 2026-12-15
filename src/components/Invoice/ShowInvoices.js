@@ -3,21 +3,17 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { Download, Eye, Trash2, Pencil, X } from "lucide-react";
+import { hasEmployeePermission } from "../../utils/employeeAccess";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api";
 // Host used for uploaded files such as payment proofs (/uploads/...)
 const FILE_BASE_URL = API_BASE_URL.replace(/\/api$/, "");
 
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = loginDetails?.token;
+const authHeaders = () => getAuthorizationHeaders();
 
-const authHeaders = () =>
-  AUTH_TOKEN ? { Authorization: `Bearer ${AUTH_TOKEN}` } : {};
-
-const permission = loginDetails?.modulePermissions?.find(
-  (item) => item.component === "invoice"
-);
-const access = permission?.items?.[0]?.permission || [];
+const can = (action) =>
+  hasEmployeePermission("invoice", "Invoices", action);
 
 const PAYMENT_MODES = [
   { value: "cash", label: "Cash" },
@@ -165,6 +161,7 @@ const ShowInvoices = () => {
   };
 
   const openEditPayment = (payment) => {
+    if (!can("edit")) return;
     setEditPaymentError("");
     setEditPayment(payment);
     setEditPaymentForm({
@@ -187,6 +184,7 @@ const ShowInvoices = () => {
 
   const submitEditPayment = async (e) => {
     e.preventDefault();
+    if (!can("edit")) return;
     if (!editPayment) return;
 
     if (!editPaymentForm.paidAmount || Number(editPaymentForm.paidAmount) <= 0) {
@@ -232,6 +230,7 @@ const ShowInvoices = () => {
   };
 
   const handleDownload = async (invoice) => {
+    if (!can("download")) return;
     if (!invoice._id) {
       alert("Invoice ID not found.");
       return;
@@ -323,6 +322,7 @@ const ShowInvoices = () => {
   };
 
   const handleDelete = async (invoiceId) => {
+    if (!can("delete")) return;
     setDeleting(invoiceId);
     try {
       await axios.delete(`${API_BASE_URL}/manual-invoices/${invoiceId}`, {
@@ -341,6 +341,7 @@ const ShowInvoices = () => {
   };
 
   const handleEdit = (invoiceId) => {
+    if (!can("edit")) return;
     navigate(`/edit-invoice/${invoiceId}`);
   };
 
@@ -449,7 +450,7 @@ const ShowInvoices = () => {
               )}
 
               {/* Create Invoice Button */}
-              {(loginDetails?.role === "Admin" || access.includes("add")) && (
+              {can("add") && (
                 <button
                   onClick={() => navigate('/create-invoice')}
                   className="flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-sm font-medium transition"
@@ -567,36 +568,40 @@ const ShowInvoices = () => {
                                 </button>
 
                                 {/* Download Button (Requested) */}
-                                <button
-                                  onClick={() => handleDownload(inv)}
-                                  disabled={downloading === inv._id}
-                                  className={`p-1.5 rounded-lg transition ${
-                                    downloading === inv._id
-                                      ? "text-gray-400 cursor-not-allowed"
-                                      : inv.invoicePdfURL
-                                      ? "text-teal-600 hover:bg-teal-50"
-                                      : "text-gray-400 cursor-not-allowed"
-                                  }`}
-                                  title="Download PDF"
-                                >
-                                  {downloading === inv._id ? (
-                                    <span className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-teal-600"></span>
-                                  ) : (
-                                    <Download size={18} />
-                                  )}
-                                </button>
+                                {can("download") && (
+                                  <button
+                                    onClick={() => handleDownload(inv)}
+                                    disabled={downloading === inv._id}
+                                    className={`p-1.5 rounded-lg transition ${
+                                      downloading === inv._id
+                                        ? "text-gray-400 cursor-not-allowed"
+                                        : inv.invoicePdfURL
+                                        ? "text-teal-600 hover:bg-teal-50"
+                                        : "text-gray-400 cursor-not-allowed"
+                                    }`}
+                                    title="Download PDF"
+                                  >
+                                    {downloading === inv._id ? (
+                                      <span className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-teal-600"></span>
+                                    ) : (
+                                      <Download size={18} />
+                                    )}
+                                  </button>
+                                )}
 
                                 {/* Delete Button */}
-                                <button
-                                  onClick={() => {
-                                    setInvoiceToDelete(inv._id);
-                                    setShowDeleteModal(true);
-                                  }}
-                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition"
-                                  title="Delete Invoice"
-                                >
-                                  <Trash2 size={18} />
-                                </button>
+                                {can("delete") && (
+                                  <button
+                                    onClick={() => {
+                                      setInvoiceToDelete(inv._id);
+                                      setShowDeleteModal(true);
+                                    }}
+                                    className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition"
+                                    title="Delete Invoice"
+                                  >
+                                    <Trash2 size={18} />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -637,22 +642,26 @@ const ShowInvoices = () => {
                         </div>
 
                         <div className="flex gap-2">
-                          <button
-                            onClick={() => handleDownload(inv)}
-                            disabled={downloading === inv._id}
-                            className="flex-1 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-sm font-medium transition disabled:bg-gray-300 flex items-center justify-center gap-1"
-                          >
-                            <Download size={16} /> {downloading === inv._id ? 'Wait...' : 'Download'}
-                          </button>
-                          <button
-                            onClick={() => {
-                              setInvoiceToDelete(inv._id);
-                              setShowDeleteModal(true);
-                            }}
-                            className="py-2 px-4 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          {can("download") && (
+                            <button
+                              onClick={() => handleDownload(inv)}
+                              disabled={downloading === inv._id}
+                              className="flex-1 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-sm font-medium transition disabled:bg-gray-300 flex items-center justify-center gap-1"
+                            >
+                              <Download size={16} /> {downloading === inv._id ? 'Wait...' : 'Download'}
+                            </button>
+                          )}
+                          {can("delete") && (
+                            <button
+                              onClick={() => {
+                                setInvoiceToDelete(inv._id);
+                                setShowDeleteModal(true);
+                              }}
+                              className="py-2 px-4 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -815,7 +824,7 @@ const ShowInvoices = () => {
                                   <Download size={18} />
                                 </button>
                               )}
-                              {(loginDetails?.role === "Admin" || access.includes("edit")) && (
+                              {can("edit") && (
                                 <button
                                   onClick={() => openEditPayment(p)}
                                   className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition"

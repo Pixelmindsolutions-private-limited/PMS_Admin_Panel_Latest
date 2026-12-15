@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  hasAnyEmployeePermission,
+  hasEmployeePermission,
+  isAdminUser,
+} from "../../utils/employeeAccess";
+import {
   MdDashboard,
   MdPeople,
   MdFolder,
@@ -45,31 +50,13 @@ const COMPONENT_KEY_MAP = {
   settings: "settings",
 };
 
-const getLoggedInUser = () => {
+const parseLoggedInUser = (serializedUser) => {
   try {
-    const loginDetails = sessionStorage.getItem("loginDetails");
-    if (loginDetails) return JSON.parse(loginDetails);
-
-    const adminDetails = sessionStorage.getItem("loginDetails");
-    if (adminDetails) return JSON.parse(adminDetails);
+    return serializedUser ? JSON.parse(serializedUser) : null;
   } catch (err) {
     console.error("Failed to parse logged-in user from session storage:", err);
   }
   return null;
-};
-
-const isAdminRole = (role) => {
-  if (!role) return false;
-  return role.toString().trim().toLowerCase() === "admin";
-};
-
-const hasModuleAccess = (modulePermissions, componentKey) => {
-  if (!componentKey || !Array.isArray(modulePermissions)) return false;
-  const module = modulePermissions.find((m) => m.component === componentKey);
-  if (!module || !Array.isArray(module.items)) return false;
-  return module.items.some(
-    (item) => Array.isArray(item.permission) && item.permission.length > 0,
-  );
 };
 
 /* ------------------------------------------------------------------ */
@@ -97,6 +84,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdAddCircleOutline />,
         description: "Create new profile",
         access: "manage",
+        permissionItem: "All Staff",
       },
       {
         path: "/staff",
@@ -104,6 +92,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdListAlt />,
         description: "View all members",
         access: "view",
+        permissionItem: "All Staff",
       },
     ],
   },
@@ -120,6 +109,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdAddCircleOutline />,
         description: "Create Lead",
         access: "manage",
+        permissionItem: "All Clients",
       },
       {
         path: "/allclients",
@@ -127,6 +117,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdListAlt />,
         description: "All Leads",
         access: "view",
+        permissionItem: "All Clients",
       },
     ],
   },
@@ -143,6 +134,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdAddCircleOutline />,
         description: "Create project",
         access: "manage",
+        permissionItem: "All Projects",
       },
       {
         path: "/projects",
@@ -150,6 +142,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdListAlt />,
         description: "All projects",
         access: "view",
+        permissionItem: "All Projects",
       },
     ],
   },
@@ -199,6 +192,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdTimer />,
         description: "View records",
         access: "view",
+        permissionItem: "All Work Sessions",
       },
       {
         path: "/work-session-reports",
@@ -206,6 +200,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdTrendingUp />,
         description: "Analytics",
         access: "view",
+        permissionItem: "Weekly Work Session Report",
       },
     ],
   },
@@ -222,6 +217,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdAddCircleOutline />,
         description: "New invoice",
         access: "manage",
+        permissionItem: "Invoices",
       },
       {
         path: "/invoices",
@@ -229,6 +225,7 @@ const ALL_MENU_ITEMS = [
         icon: <MdListAlt />,
         description: "All invoices",
         access: "view",
+        permissionItem: "Invoices",
       },
     ],
   },
@@ -337,10 +334,13 @@ const Sidebar = ({ isOpen, onLogout, isMobile, isTablet, onClose }) => {
   const location = useLocation();
   // ✅ Single-open accordion state (was `openMenus` object before)
   const [openMenu, setOpenMenu] = useState(null);
-  const [currentUser] = useState(getLoggedInUser);
+  const serializedUser = sessionStorage.getItem("loginDetails");
+  const currentUser = useMemo(
+    () => parseLoggedInUser(serializedUser),
+    [serializedUser],
+  );
 
-  const admin = isAdminRole(currentUser?.role);
-  const modulePermissions = currentUser?.modulePermissions || [];
+  const admin = isAdminUser(currentUser);
 
   const { visibleMenuItems, visibleBottomItems } = useMemo(() => {
     if (admin) {
@@ -353,16 +353,30 @@ const Sidebar = ({ isOpen, onLogout, isMobile, isTablet, onClose }) => {
     const filterForStaff = (items) =>
       items.reduce((acc, item) => {
         const componentKey = COMPONENT_KEY_MAP[item.moduleKey];
-        const allowed = hasModuleAccess(modulePermissions, componentKey);
-        if (!allowed) return acc;
-
         if (!item.submenu) {
-          acc.push(item);
+          if (hasAnyEmployeePermission(componentKey, currentUser)) acc.push(item);
           return acc;
         }
 
-        const submenu = item.submenu.filter((sub) => sub.access === "view");
-        if (submenu.length === 0) return acc;
+        if (!hasAnyEmployeePermission(componentKey, currentUser)) {
+          return acc;
+        }
+
+        const submenu = item.submenu.filter((sub) => {
+          if (sub.access === "manage") {
+            return hasEmployeePermission(
+              componentKey,
+              sub.permissionItem,
+              "add",
+              currentUser,
+            );
+          }
+          return hasAnyEmployeePermission(
+            componentKey,
+            currentUser,
+            sub.permissionItem,
+          );
+        });
 
         acc.push({ ...item, submenu });
         return acc;
@@ -372,7 +386,7 @@ const Sidebar = ({ isOpen, onLogout, isMobile, isTablet, onClose }) => {
       visibleMenuItems: filterForStaff(ALL_MENU_ITEMS),
       visibleBottomItems: [],
     };
-  }, [admin, modulePermissions]);
+  }, [admin, currentUser]);
 
   const navigate = useNavigate();
 

@@ -18,6 +18,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
+import { hasEmployeePermission } from "../../utils/employeeAccess";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 ChartJS.register(
     CategoryScale, LinearScale, BarElement,
@@ -30,17 +32,10 @@ ChartJS.register(
 const EMPLOYEE_COMPLETE_API = "https://pmsbackend.pixelmindsolutions.com/api/attendance/employee";
 const ATTENDANCE_API = "https://pmsbackend.pixelmindsolutions.com/api/attendance";
 
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
+const can = (action) =>
+    hasEmployeePermission("attendance", "Attendance", action);
 
-const AUTH_TOKEN = loginDetails?.token;
-
-const permission = loginDetails?.modulePermissions?.find(
-    (item) => item.component === "attendance"
-);
-
-const access = permission?.items?.[0]?.permission || [];
-
-const authHeaders = () => ({ Authorization: `Bearer ${AUTH_TOKEN}` });
+const authHeaders = () => getAuthorizationHeaders();
 
 /* ──────────────────────────────────────────── */
 /*  HELPERS                                     */
@@ -283,7 +278,7 @@ const AttTable = ({ records, showName, onEdit, onDelete }) => (
                                     <div className="flex items-center gap-2">
                                         {onEdit && (
                                             <>
-                                                {(loginDetails?.role === "Admin" || access.includes("edit")) && (
+                                                {can("edit") && (
                                                     <button
                                                         onClick={() => onEdit(rec)}
                                                         className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
@@ -296,7 +291,7 @@ const AttTable = ({ records, showName, onEdit, onDelete }) => (
                                         )}
                                         {onDelete && (
                                             <>
-                                                {(loginDetails?.role === "Admin" || access.includes("delete")) && (
+                                                {can("delete") && (
                                                     <button
                                                         onClick={() => onDelete(rec)}
                                                         className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
@@ -354,7 +349,7 @@ const AttCard = ({ rec, onEdit, onDelete }) => {
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-50">
                     {onEdit && (
                         <>
-                            {(loginDetails?.role === "Admin" || access.includes("edit")) && (
+                            {can("edit") && (
                                 <button
                                     onClick={() => onEdit(rec)}
                                     className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors text-xs font-semibold"
@@ -366,7 +361,7 @@ const AttCard = ({ rec, onEdit, onDelete }) => {
                     )}
                     {onDelete && (
                         <>
-                            {(loginDetails?.role === "Admin" || access.includes("delete")) && (
+                            {can("delete") && (
                                 <button
                                     onClick={() => onDelete(rec)}
                                     className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors text-xs font-semibold"
@@ -425,6 +420,7 @@ const SingleStaffAttendance = () => {
     };
 
     const updateAttendance = async (id, data) => {
+        if (!can("edit")) return false;
         try {
             const res = await axios.put(
                 `${ATTENDANCE_API}/${id}`,
@@ -443,6 +439,7 @@ const SingleStaffAttendance = () => {
     };
 
     const deleteAttendance = async (id) => {
+        if (!can("delete")) return false;
         try {
             const res = await axios.delete(
                 `${ATTENDANCE_API}/${id}`,
@@ -561,6 +558,7 @@ const SingleStaffAttendance = () => {
     };
 
     const handleUpdate = async () => {
+        if (!can("edit")) return;
         const success = await updateAttendance(editModal._id, editData);
         if (success) {
             closeEditModal();
@@ -571,6 +569,7 @@ const SingleStaffAttendance = () => {
     };
 
     const handleDelete = async (rec) => {
+        if (!can("delete")) return;
         if (window.confirm(`Are you sure you want to delete this attendance record on ${rec.dateFormatted || fmtDate(rec.date)}?`)) {
             const success = await deleteAttendance(rec._id);
             if (success) {
@@ -587,6 +586,7 @@ const SingleStaffAttendance = () => {
 
     /* ── Export Functions ── */
     const exportToExcel = () => {
+        if (!can("export")) return;
         setExportLoading(true);
         try {
             const exportData = filteredRecords.map((rec, index) => ({
@@ -664,7 +664,7 @@ const SingleStaffAttendance = () => {
 
                         {/* Export Buttons */}
                         <div className="flex items-center gap-1">
-                            {(loginDetails?.role === "Admin" || access.includes("export")) && (
+                            {can("export") && (
                                 <button
                                     onClick={exportToExcel}
                                     disabled={exportLoading || filteredRecords.length === 0}

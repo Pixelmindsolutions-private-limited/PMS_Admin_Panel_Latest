@@ -2,10 +2,9 @@ import React, { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
 import { UserPlus, X, CheckCircle, AlertCircle, Loader } from "lucide-react";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_URL = "https://pmsbackend.pixelmindsolutions.com/api/clients";
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const REQUIREMENT_OPTIONS = [
   "Static Website",
@@ -40,7 +39,7 @@ const EditClient = () => {
     const fetchClient = async () => {
       try {
         const response = await fetch(`${API_URL}/${id}`, {
-          headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+          headers: getAuthorizationHeaders(),
         });
         const data = await response.json();
 
@@ -213,7 +212,7 @@ const EditClient = () => {
       const response = await fetch(`${API_URL}/${id}`, {
         method: "PUT",
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),

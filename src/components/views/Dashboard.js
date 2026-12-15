@@ -10,6 +10,10 @@ import {
   UserPlus, FilePlus, BookOpen, ClipboardList, Zap,
 } from "lucide-react";
 import { useNavigate } from "react-router";
+import {
+  getLoginDetails,
+  hasEmployeePermission,
+} from "../../utils/employeeAccess";
 
 /* ─── Static chart data ─── */
 const trendData = [
@@ -168,36 +172,15 @@ const CardHead = ({ children }) => (
   </div>
 );
 
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-
-const hasPermission = (component, itemName, permission) => {
-  if (loginDetails?.role === "Admin") return true;
-
-  const module = loginDetails?.modulePermissions?.find(
-    (m) => m.component === component
-  );
-
-  if (!module) return false;
-
-  const item = module.items.find((i) => i.name === itemName);
-
-  return item?.permission?.includes(permission);
-};
-
-const visibleQuickLinks = QUICK_LINKS.filter((link) =>
-  hasPermission(link.component, link.item, link.permission)
-);
-
 /* ══════════════════════════════ MAIN ══════════════════════════════ */
 const Dashboard = () => {
+  const loginDetails = getLoginDetails();
+  const visibleQuickLinks = QUICK_LINKS.filter((link) =>
+    hasEmployeePermission(link.component, link.item, link.permission, loginDetails)
+  );
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  const loginDetails = (() => {
-    try { return JSON.parse(sessionStorage.getItem("loginDetails") || "{}"); }
-    catch { return {}; }
-  })();
 
   const token = loginDetails?.token || "";
   const adminName = loginDetails?.name || "Super Admin";

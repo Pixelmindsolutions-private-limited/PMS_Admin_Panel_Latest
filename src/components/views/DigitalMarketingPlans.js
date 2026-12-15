@@ -22,11 +22,9 @@ import {
     MdAttachMoney
 } from 'react-icons/md';
 import { FaClipboardList } from 'react-icons/fa';
+import { getAuthorizationHeaders } from "../../utils/Auth";
 
 const API_BASE_URL = "https://pmsbackend.pixelmindsolutions.com/api/digitalmarketing";
-
-const adminDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-const AUTH_TOKEN = adminDetails?.token;
 
 const DigitalMarketingPlans = () => {
     const [loading, setLoading] = useState(true);
@@ -70,7 +68,7 @@ const DigitalMarketingPlans = () => {
         try {
             const response = await fetch(`${API_BASE_URL}/plans`, {
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
             });
@@ -212,7 +210,7 @@ const DigitalMarketingPlans = () => {
             const response = await fetch(url, {
                 method: method,
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify(formData)
@@ -248,7 +246,7 @@ const DigitalMarketingPlans = () => {
             const response = await fetch(`${API_BASE_URL}/plan/${planToDelete._id}`, {
                 method: 'DELETE',
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 }
             });
@@ -281,7 +279,7 @@ const DigitalMarketingPlans = () => {
             const response = await fetch(`${API_BASE_URL}/plan/${plan._id}`, {
                 method: 'PUT',
                 headers: {
-                    Authorization: `Bearer ${AUTH_TOKEN}`,
+                    ...getAuthorizationHeaders(),
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify({

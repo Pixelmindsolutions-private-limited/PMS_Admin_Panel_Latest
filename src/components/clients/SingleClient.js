@@ -3,11 +3,12 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { MdEdit, MdArrowBack, MdDownload, MdPhone, MdEmail, MdLocationOn, MdPerson, MdCancel, MdCheckCircle } from 'react-icons/md';
 import { FaUsers, FaCalendarAlt, FaTag } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
-import { API_BASE } from '../../utils/Auth';
+import { API_BASE, getAuthorizationHeaders } from '../../utils/Auth';
+import { hasEmployeePermission } from '../../utils/employeeAccess';
 
 const API_URL = `${API_BASE}/clients`;
-const adminDetails = JSON.parse(sessionStorage.getItem('loginDetails'));
-const AUTH_TOKEN = adminDetails?.token;
+const can = (action) =>
+  hasEmployeePermission("clients", "All Clients", action);
 
 const SingleClient = () => {
   const { id } = useParams();
@@ -28,7 +29,7 @@ const SingleClient = () => {
     try {
       setLoading(true);
       const response = await fetch(`${API_URL}/${id}`, {
-        headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
+        headers: getAuthorizationHeaders(),
       });
       const data = await response.json();
 
@@ -65,6 +66,7 @@ const SingleClient = () => {
   };
 
   const handleStatusUpdate = async (status) => {
+    if (!can("edit")) return;
     if (!client || statusUpdateLock.current) return;
 
     const nextStatus = ['Running', 'Converted', 'Cancelled'].includes(status)
@@ -77,7 +79,7 @@ const SingleClient = () => {
       const response = await fetch(`${API_URL}/${id}/status`, {
         method: 'PATCH',
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -123,6 +125,7 @@ const SingleClient = () => {
   };
 
   const exportToExcel = () => {
+    if (!can("export")) return;
     if (!client) return;
     const ws = XLSX.utils.json_to_sheet([{
       'Name': client.name,
@@ -300,20 +303,22 @@ const SingleClient = () => {
                     Current status: <span className="font-semibold text-gray-700">{client.leadStatus}</span>
                   </p>
                 )}
-                <div className="flex items-center justify-center gap-3">
-                  <button
-                    onClick={() => handleStatusUpdate('Cancelled')}
-                    disabled={statusUpdating}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                    <MdCancel size={16} /> Cancel
-                  </button>
-                  <button
-                    onClick={() => handleStatusUpdate('Converted')}
-                    disabled={statusUpdating || client.leadStatus === 'Converted'}
-                    className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                    <MdCheckCircle size={16} /> Convert
-                  </button>
-                </div>
+                {can("edit") && (
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      onClick={() => handleStatusUpdate('Cancelled')}
+                      disabled={statusUpdating}
+                      className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                      <MdCancel size={16} /> Cancel
+                    </button>
+                    <button
+                      onClick={() => handleStatusUpdate('Converted')}
+                      disabled={statusUpdating || client.leadStatus === 'Converted'}
+                      className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                      <MdCheckCircle size={16} /> Convert
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>

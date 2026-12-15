@@ -17,23 +17,17 @@ import {
   FaMapMarkerAlt,
 } from "react-icons/fa";
 import * as XLSX from "xlsx";
-import { API_BASE } from "../../utils/Auth";
+import { API_BASE, getAuthorizationHeaders } from "../../utils/Auth";
+import { hasEmployeePermission } from "../../utils/employeeAccess";
 
 const API_URL = `${API_BASE}/clients/all`;
 const DELETE_URL = `${API_BASE}/clients`;
 
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-
-const AUTH_TOKEN = loginDetails?.token;
-
-const permission = loginDetails?.modulePermissions?.find(
-  (item) => item.component === "clients",
-);
-
-const access = permission?.items?.[0]?.permission || [];
+const can = (action) =>
+  hasEmployeePermission("clients", "All Clients", action);
 
 const headers = () => ({
-  Authorization: `Bearer ${AUTH_TOKEN}`,
+  ...getAuthorizationHeaders(),
   "Content-Type": "application/json",
 });
 
@@ -145,6 +139,7 @@ const AllClients = () => {
   };
 
   const handleDelete = async (id) => {
+    if (!can("delete")) return;
     try {
       const response = await fetch(`${DELETE_URL}/${id}/delete`, {
         method: "DELETE",
@@ -222,6 +217,7 @@ const AllClients = () => {
   }, [search, itemsPerPage, selectedLeadStatus]);
 
   const exportToExcel = () => {
+    if (!can("export")) return;
     const ws = XLSX.utils.json_to_sheet(
       filtered.map((c) => ({
         Name: c.name,
@@ -326,7 +322,7 @@ const AllClients = () => {
             </div>
           </div>
           <div className="flex items-center gap-2 w-full sm:w-auto">
-            {(loginDetails?.role === "Admin" || access.includes("export")) && (
+            {can("export") && (
               <button
                 onClick={exportToExcel}
                 className="flex items-center gap-1.5 px-4 py-2.5 bg-white rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-600 font-semibold text-sm transition-all shadow-sm"
@@ -334,7 +330,7 @@ const AllClients = () => {
                 <MdDownload size={16} /> Export
               </button>
             )}
-            {(loginDetails?.role === "Admin" || access.includes("add")) && (
+            {can("add") && (
               <Link
                 to="/add-client"
                 className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-teal-500 text-white font-semibold shadow-lg shadow-teal-500/25 hover:shadow-xl hover:scale-[1.02] transition-all text-sm"
@@ -593,26 +589,30 @@ const AllClients = () => {
                       </div>
 
                       <div className="flex items-stretch gap-2 px-4 pb-4">
-                        <button
-                          onClick={() => navigate(`/client/${client._id}`)}
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold text-xs transition-all"
-                        >
-                          <MdVisibility size={14} /> View
-                        </button>
-
-                        <button
-                          onClick={() => navigate(`/edit-client/${client._id}`)}
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs transition-all"
-                        >
-                          <MdEdit size={14} /> Edit
-                        </button>
-
-                        <button
-                          onClick={() => setDeleteId(client._id)}
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs transition-all"
-                        >
-                          <MdDelete size={14} /> Delete
-                        </button>
+                        {can("view") && (
+                          <button
+                            onClick={() => navigate(`/client/${client._id}`)}
+                            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold text-xs transition-all"
+                          >
+                            <MdVisibility size={14} /> View
+                          </button>
+                        )}
+                        {can("edit") && (
+                          <button
+                            onClick={() => navigate(`/edit-client/${client._id}`)}
+                            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs transition-all"
+                          >
+                            <MdEdit size={14} /> Edit
+                          </button>
+                        )}
+                        {can("delete") && (
+                          <button
+                            onClick={() => setDeleteId(client._id)}
+                            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs transition-all"
+                          >
+                            <MdDelete size={14} /> Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

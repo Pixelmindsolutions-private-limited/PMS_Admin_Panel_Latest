@@ -4,18 +4,12 @@ import { Pencil, Trash2, ChevronDown, ChevronUp, Plus, Download, Search, Loader2
 import * as XLSX from "xlsx";
 import { getAuthHeaders } from "../../utils/Auth";
 import { FaTasks } from "react-icons/fa";
+import { hasEmployeePermission } from "../../utils/employeeAccess";
 
 const API_BASE = "https://pmsbackend.pixelmindsolutions.com/api";
 
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-
-const AUTH_TOKEN = loginDetails?.token;
-
-const permission = loginDetails?.modulePermissions?.find(
-  (item) => item.component === "assignedWorks"
-);
-
-const access = permission?.items?.[0]?.permission || [];
+const can = (action) =>
+  hasEmployeePermission("assignedWorks", "All Worksheets", action);
 
 const AssignedWorks = () => {
   const [assignments, setAssignments] = useState([]);
@@ -99,6 +93,7 @@ const AssignedWorks = () => {
 
   /* ---------------- DELETE ---------------- */
   const handleDelete = async (id) => {
+    if (!can("delete")) return;
     if (!window.confirm("Are you sure you want to delete this worksheet?")) return;
     setDeletingId(id);
     try {
@@ -135,6 +130,7 @@ const AssignedWorks = () => {
 
   /* ---------------- EXPORT ---------------- */
   const handleExport = async () => {
+    if (!can("export")) return;
     if (!exportDates.startDate || !exportDates.endDate) {
       alert("Select both start and end dates");
       return;
@@ -216,7 +212,7 @@ const AssignedWorks = () => {
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
-            {(loginDetails?.role === "Admin" || access.includes("export")) && (
+            {can("export") && (
               <button
                 onClick={() => setShowExportModal(true)}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-200 text-emerald-700 hover:bg-emerald-50/60 font-semibold transition-all text-sm"
@@ -225,7 +221,7 @@ const AssignedWorks = () => {
                 <span className="hidden sm:inline">Export</span>
               </button>
             )}
-            {(loginDetails?.role === "Admin" || access.includes("add")) && (
+            {can("add") && (
               <Link
                 to="/add-worksheet"
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-semibold shadow-lg shadow-teal-500/25 hover:shadow-teal-500/40 transition-all text-sm"
@@ -327,7 +323,7 @@ const AssignedWorks = () => {
                           <td className="p-4 text-center">
                             <button onClick={() => toggleExpand(a._id)} className="inline-flex items-center gap-1 text-teal-600 font-semibold hover:text-teal-700 transition-colors">
                               {a.projects?.length || 0} Project{(a.projects?.length || 0) !== 1 ? "s" : ""}
-                              {(loginDetails?.role === "Admin" || access.includes("view")) && (
+                              {can("view") && (
                                 <>
                                   {hasTasks && <span className="text-xs bg-teal-100 px-1.5 py-0.5 rounded-full ml-1">with tasks</span>}
                                   {expandedRows.has(a._id) ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -337,12 +333,12 @@ const AssignedWorks = () => {
                           </td>
                           <td className="p-4">
                             <div className="flex justify-end gap-3">
-                              {(loginDetails?.role === "Admin" || access.includes("edit")) && (
+                              {can("edit") && (
                                 <Link to={`/edit-worksheet/${a._id}`} className="p-2 rounded-xl text-teal-600 hover:bg-teal-50 hover:scale-105 transition-all">
                                   <Pencil size={18} />
                                 </Link>
                               )}
-                              {(loginDetails?.role === "Admin" || access.includes("delete")) && (
+                              {can("delete") && (
                                 <button onClick={() => handleDelete(a._id)} disabled={deletingId === a._id} className="p-2 rounded-xl text-red-500 hover:bg-red-50 hover:scale-105 transition-all disabled:opacity-50">
                                   {deletingId === a._id ? <Loader2 className="animate-spin" size={18} /> : <Trash2 size={18} />}
                                 </button>

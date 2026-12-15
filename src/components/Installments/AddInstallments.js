@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
+import { hasEmployeePermission } from "../../utils/employeeAccess";
+import { getAuthorizationHeaders } from "../../utils/Auth";
 import {
   FolderPlus, X, CheckCircle, AlertCircle, Loader,
   Calendar, DollarSign, Clock, Plus, Trash2,
@@ -12,15 +14,8 @@ const API_URL = "https://pmsbackend.pixelmindsolutions.com/api/projects/all";
 const INSTALLMENT_URL = "https://pmsbackend.pixelmindsolutions.com/api/projects";
 const UPCOMING_INSTALLMENTS_URL = "https://pmsbackend.pixelmindsolutions.com/api/projects/upcominginstallments";
 const SEND_REMINDER_URL = "https://pmsbackend.pixelmindsolutions.com/api/projects/sendremainder";
-const loginDetails = JSON.parse(sessionStorage.getItem("loginDetails"));
-
-const AUTH_TOKEN = loginDetails?.token;
-
-const permission = loginDetails?.modulePermissions?.find(
-  (item) => item.component === "installments"
-);
-
-const access = permission?.items?.[0]?.permission || [];
+const can = (action) =>
+  hasEmployeePermission("installments", "All Installments", action);
 
 const AddInstallment = () => {
   const navigate = useNavigate();
@@ -58,7 +53,7 @@ const AddInstallment = () => {
       setProjectsLoading(true);
       const response = await fetch(API_URL, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
       });
       const data = await response.json();
@@ -84,7 +79,7 @@ const AddInstallment = () => {
       setUpcomingLoading(true);
       const response = await fetch(UPCOMING_INSTALLMENTS_URL, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
       });
       const data = await response.json();
@@ -110,6 +105,7 @@ const AddInstallment = () => {
 
   // Mark installment as paid
   const markAsPaid = async (installment) => {
+    if (!can("edit")) return;
     if (!installment || !selectedProject) return;
 
     // Check if already paid
@@ -154,7 +150,7 @@ const AddInstallment = () => {
         {
           method: 'PUT',
           headers: {
-            Authorization: `Bearer ${AUTH_TOKEN}`,
+            ...getAuthorizationHeaders(),
             'Content-Type': 'application/json',
           },
         }
@@ -254,7 +250,7 @@ const AddInstallment = () => {
           const response = await fetch(SEND_REMINDER_URL, {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${AUTH_TOKEN}`,
+              ...getAuthorizationHeaders(),
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(payload),
@@ -356,7 +352,7 @@ const AddInstallment = () => {
       const response = await fetch(SEND_REMINDER_URL, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -408,7 +404,7 @@ const AddInstallment = () => {
     try {
       const response = await fetch(API_URL, {
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
         },
       });
       const data = await response.json();
@@ -468,6 +464,7 @@ const AddInstallment = () => {
   };
 
   const handleEditInstallment = (installment) => {
+    if (!can("edit")) return;
     setEditingInstallment(installment);
     setInstallmentForm({
       title: installment.title,
@@ -479,6 +476,7 @@ const AddInstallment = () => {
   };
 
   const handleDeleteInstallment = async (installmentId) => {
+    if (!can("delete")) return;
     const result = await Swal.fire({
       title: 'Delete Installment?',
       text: 'This action cannot be undone.',
@@ -497,7 +495,7 @@ const AddInstallment = () => {
           {
             method: 'DELETE',
             headers: {
-              Authorization: `Bearer ${AUTH_TOKEN}`,
+              ...getAuthorizationHeaders(),
               'Content-Type': 'application/json',
             },
           }
@@ -534,6 +532,7 @@ const AddInstallment = () => {
 
   const handleSubmitInstallment = async (e) => {
     e.preventDefault();
+    if (!can(editingInstallment ? "edit" : "add")) return;
 
     // Validate form
     if (!installmentForm.title.trim()) {
@@ -607,7 +606,7 @@ const AddInstallment = () => {
       const response = await fetch(url, {
         method: method,
         headers: {
-          Authorization: `Bearer ${AUTH_TOKEN}`,
+          ...getAuthorizationHeaders(),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -704,7 +703,7 @@ const AddInstallment = () => {
             </div>
           </div>
           <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            {(loginDetails?.role === "Admin" || access.includes("view")) && (
+            {can("view") && (
               <button
                 onClick={fetchUpcomingInstallments}
                 disabled={upcomingLoading}
@@ -718,7 +717,7 @@ const AddInstallment = () => {
                 <span className="hidden xs:inline">Upcoming</span> Installments
               </button>
             )}
-            {(loginDetails?.role === "Admin" || access.includes("export")) && (
+            {can("export") && (
               <button
                 onClick={sendAllReminders}
                 disabled={sendingAllReminders || !upcomingData || upcomingData.installments?.length === 0}
@@ -809,7 +808,7 @@ const AddInstallment = () => {
                   <span className="text-[10px] sm:text-xs font-bold text-teal-600 tracking-widest uppercase whitespace-nowrap">💰 Installments</span>
                   <div className="flex-1 h-px w-8 sm:w-12 bg-gradient-to-l from-transparent to-teal-300/30"></div>
                 </div>
-                {(loginDetails?.role === "Admin" || access.includes("add")) && (
+                {can("add") && (
                   <div className="flex gap-1 sm:gap-2 ml-2">
                     {installments.length < (selectedProject.paymentMilestone || 0) && (
                       <button
@@ -1006,7 +1005,7 @@ const AddInstallment = () => {
                             {/* Right Side */}
                             {installment.status !== "paid" && (
                               <>
-                                {(loginDetails?.role === "Admin" || access.includes("edit")) && (
+                                {can("edit") && (
                                   <button
                                     onClick={() => markAsPaid(installment)}
                                     disabled={
@@ -1036,7 +1035,7 @@ const AddInstallment = () => {
                           </span>
 
                           {/* Edit Button */}
-                          {(loginDetails?.role === "Admin" || access.includes("edit")) && (
+                          {can("edit") && (
                             <button
                               onClick={() => handleEditInstallment(installment)}
                               className="p-1 sm:p-1.5 text-gray-400 hover:text-teal-600 transition-colors rounded-lg hover:bg-teal-50"
@@ -1047,7 +1046,7 @@ const AddInstallment = () => {
                           )}
 
                           {/* Delete Button */}
-                          {(loginDetails?.role === "Admin" || access.includes("delete")) && (
+                          {can("delete") && (
                             <button
                               onClick={() => handleDeleteInstallment(installment._id)}
                               className="p-1 sm:p-1.5 text-gray-400 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50"
