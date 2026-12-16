@@ -75,31 +75,36 @@ const getType = (file) => {
   if (
     kind === "image" ||
     mime.startsWith("image/") ||
-    ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif"].includes(ext)
+    ["jpg", "jpeg", "jpe", "png", "gif", "webp", "bmp", "svg", "avif", "jfif", "heic", "heif", "tif", "tiff", "ico"].includes(ext)
   ) return "image";
 
   if (
     kind === "video" ||
     mime.startsWith("video/") ||
-    ["mp4", "webm", "mov", "m4v", "ogv"].includes(ext)
+    ["mp4", "webm", "mov", "m4v", "ogv", "avi", "mkv", "3gp"].includes(ext)
   ) return "video";
 
   if (
     kind === "audio" ||
     mime.startsWith("audio/") ||
-    ["mp3", "wav", "ogg", "m4a", "aac", "flac"].includes(ext)
+    ["mp3", "wav", "ogg", "m4a", "aac", "flac", "wma", "opus", "mid", "midi"].includes(ext)
   ) return "audio";
 
   if (kind === "pdf" || mime === "application/pdf" || ext === "pdf")
     return "pdf";
 
-  if (["txt", "md", "json", "csv", "xml", "log"].includes(ext))
+  if ([
+    "txt", "md", "markdown", "json", "csv", "xml", "log", "yaml", "yml",
+    "toml", "ini", "conf", "env", "html", "htm", "css", "scss", "sass",
+    "less", "js", "jsx", "mjs", "cjs", "ts", "tsx", "py", "java", "c",
+    "h", "cpp", "hpp", "cs", "go", "rs", "php", "rb", "sh", "sql",
+  ].includes(ext))
     return "text";
 
-  if (["doc", "docx", "rtf"].includes(ext)) return "word";
-  if (["xls", "xlsx", "ods"].includes(ext)) return "excel";
-  if (["ppt", "pptx", "odp"].includes(ext)) return "powerpoint";
-  if (["zip", "rar", "7z", "tar", "gz"].includes(ext)) return "archive";
+  if (["doc", "docx", "rtf", "odt", "pages"].includes(ext)) return "word";
+  if (["xls", "xlsx", "xlsm", "xlsb", "ods", "numbers"].includes(ext)) return "excel";
+  if (["ppt", "pptx", "pptm", "odp", "key"].includes(ext)) return "powerpoint";
+  if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz", "tbz", "tbz2", "zst"].includes(ext)) return "archive";
 
   return "file";
 };
@@ -125,7 +130,7 @@ const FILE_COLORS = {
 };
 
 const canPreview = (type) =>
-  ["image", "video", "audio", "pdf", "text"].includes(type);
+  ["image", "video", "audio", "text"].includes(type);
 
 const FilePreview = ({ file, onClose }) => {
   const type = getType(file);
@@ -238,7 +243,27 @@ const FilePreview = ({ file, onClose }) => {
             </div>
           )}
 
-          {(type === "pdf" || type === "text") && (
+          {type === "pdf" && (
+            <div className="w-full max-w-md rounded-2xl border border-red-100 bg-white p-7 text-center shadow-sm">
+              <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+                <FaFilePdf className="text-3xl" />
+              </div>
+              <h3 className="break-all font-semibold text-slate-900">{name}</h3>
+              <p className="mt-2 text-sm text-slate-500">
+                Open this PDF in your browser&apos;s native viewer.
+              </p>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-flex rounded-lg bg-teal-800 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-900"
+              >
+                Open PDF in browser
+              </a>
+            </div>
+          )}
+
+          {type === "text" && (
             <iframe
               src={url}
               title={name}

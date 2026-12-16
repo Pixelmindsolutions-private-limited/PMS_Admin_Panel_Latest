@@ -170,6 +170,10 @@ export default function useChat({ initialChatId = null } = {}) {
     () => (active?.chatId ? chats.find((c) => c._id === active.chatId) || null : null),
     [chats, active]
   );
+  const chatDestinations = useMemo(
+    () => chats.map((chat) => chatToItem(chat, meId)),
+    [chats, meId]
+  );
   const isGroup = active?.type === "group";
   const canManage = isGroup && activeChat?.myRole === "admin";
   const members = activeChat?.members;
@@ -358,6 +362,29 @@ export default function useChat({ initialChatId = null } = {}) {
       }
     },
     [me, refreshChats, stopTyping]
+  );
+
+  const sendTo = useCallback(
+    async (destination, { text, files = [] }) => {
+      const content = (text || "").trim();
+      if (!destination || (!content && !files.length)) return false;
+      try {
+        if (destination.chatId) {
+          await chatApi.sendMessage(destination.chatId, { content, files });
+        } else if (destination.employeeId) {
+          await chatApi.sendDirect({ employeeId: destination.employeeId, content, files });
+        } else {
+          throw new Error("That conversation is not a valid forwarding destination.");
+        }
+        await refreshChats().catch((error) => {
+          console.error("Forwarded message, but could not refresh chats:", error);
+        });
+        return true;
+      } catch (error) {
+        throw new Error(error.message || "Could not forward the message.");
+      }
+    },
+    [refreshChats]
   );
 
   const dismissMessage = useCallback(
@@ -594,6 +621,7 @@ export default function useChat({ initialChatId = null } = {}) {
     unreadTotal,
     active,
     activeChat,
+    chatDestinations,
     members: members || [],
     memberMap,
     isGroup,
@@ -613,6 +641,7 @@ export default function useChat({ initialChatId = null } = {}) {
     reloadMessages,
     loadMore,
     send,
+    sendTo,
     retryMessage,
     dismissMessage,
     editMessage,

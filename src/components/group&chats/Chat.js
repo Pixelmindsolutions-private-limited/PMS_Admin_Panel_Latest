@@ -8,6 +8,9 @@ import {
   FaComments,
   FaPaperclip,
   FaUserShield,
+  FaPen,
+  FaShare,
+  FaEllipsisH,
 } from "react-icons/fa";
 import {
   MdArrowBack,
@@ -17,7 +20,6 @@ import {
   MdClose,
   MdKeyboardArrowDown,
   MdKeyboardArrowRight,
-  MdReply,
   MdEdit,
   MdDelete,
   MdExitToApp,
@@ -46,6 +48,18 @@ const FIT = "h-[80dvh]";
 const QUICK = ["👋 Hello!", "Good morning ☀️", "Can we talk?"];
 const GROUP_WINDOW_MS = 5 * 60 * 1000; // messages within 5 min by same sender are stacked
 const MAX_FILES = 10;
+const DRAFT_PREFIX = "admin-chat-draft:";
+const draftKeyFor = (userId, chat) =>
+  `${DRAFT_PREFIX}${userId}:${chat?.chatId || `direct:${chat?.employeeId || chat?.key || ""}`}`;
+
+const readDraft = (key) => {
+  try {
+    return sessionStorage.getItem(key) || "";
+  } catch (error) {
+    console.error("Could not read chat draft:", error);
+    return "";
+  }
+};
 
 const PALETTES = [
   "from-teal-500 to-emerald-500",
@@ -115,6 +129,12 @@ const replySnippet = (r) =>
     : r.isDeleted
       ? "Message deleted"
       : r.content || (r.messageType ? `📎 ${r.messageType}` : "");
+const initialsFor = (name = "") =>
+  name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
+const readerId = (reader) => {
+  const user = reader?.user || reader?.userId || reader;
+  return String(user?._id || user?.id || reader?._id || user);
+};
 
 const AdminChat = () => {
   const navigate = useNavigate();
@@ -133,6 +153,7 @@ const AdminChat = () => {
     unreadTotal,
     active,
     activeChat,
+    chatDestinations,
     members,
     memberMap,
     isGroup,
@@ -151,6 +172,7 @@ const AdminChat = () => {
     reloadMessages,
     loadMore,
     send,
+    sendTo,
     retryMessage,
     dismissMessage,
     editMessage,
@@ -173,15 +195,57 @@ const AdminChat = () => {
   const [showMembers, setShowMembers] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [draftKeys, setDraftKeys] = useState(() => new Set());
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const [seenByMessage, setSeenByMessage] = useState(null);
+  const [forwardMessage, setForwardMessage] = useState(null);
+  const [forwarding, setForwarding] = useState(false);
 
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const stickRef = useRef(true);
+  const textRef = useRef("");
+  const draftRevisionRef = useRef(0);
+
+  const setDraft = (chat, value) => {
+    if (!chat) return;
+    const key = draftKeyFor(meId, chat);
+    try {
+      if (value) sessionStorage.setItem(key, value);
+      else sessionStorage.removeItem(key);
+      setDraftKeys((prev) => {
+        const next = new Set(prev);
+        if (value) next.add(key);
+        else next.delete(key);
+        return next;
+      });
+    } catch (error) {
+      console.error("Could not save chat draft:", error);
+    }
+  };
+
+  useEffect(() => {
+    const prefix = `${DRAFT_PREFIX}${meId}:`;
+    const keys = new Set();
+    try {
+      for (let index = 0; index < sessionStorage.length; index += 1) {
+        const key = sessionStorage.key(index);
+        if (key?.startsWith(prefix) && sessionStorage.getItem(key)) keys.add(key);
+      }
+      setDraftKeys(keys);
+    } catch (error) {
+      console.error("Could not load chat drafts:", error);
+    }
+  }, [meId]);
 
   const activeKey = active ? active.chatId || active.key : null;
+  const activeKeyRef = useRef(activeKey);
+  activeKeyRef.current = activeKey;
   useEffect(() => {
-    setText("");
+    const draft = active ? readDraft(draftKeyFor(meId, active)) : "";
+    textRef.current = draft;
+    setText(draft);
     setFiles([]);
     setReplyTo(null);
     setEditing(null);
@@ -190,7 +254,14 @@ const AdminChat = () => {
     setShowEmoji(false);
     setShowJump(false);
     stickRef.current = true;
-  }, [activeKey]);
+  }, [activeKey, meId, active]);
+
+  const updateText = (value) => {
+    textRef.current = value;
+    draftRevisionRef.current += 1;
+    setText(value);
+    if (!editing) setDraft(active, value);
+  };
 
   const lastId = messages[messages.length - 1]?._id;
   const typers = Object.values(typingNames);
@@ -241,6 +312,7 @@ const AdminChat = () => {
         return;
       }
       setEditing(null);
+      textRef.current = "";
       setText("");
       resetHeight();
       return;
@@ -249,13 +321,27 @@ const AdminChat = () => {
     if (!value && !files.length) return;
     const reply = replyTo?._id || null;
     const attached = files;
+    const draftChat = active;
+    const draftRevision = draftRevisionRef.current;
     stickRef.current = true;
+    textRef.current = "";
     setText("");
     setFiles([]);
     setReplyTo(null);
     setShowEmoji(false);
     resetHeight();
-    await send({ text: value, files: attached, replyTo: reply });
+    const sent = await send({ text: value, files: attached, replyTo: reply });
+    if (draftRevisionRef.current === draftRevision) {
+      if (sent) {
+        setDraft(draftChat, "");
+      } else if (value) {
+        setDraft(draftChat, value);
+        if (activeKeyRef.current === (draftChat?.chatId || draftChat?.key)) {
+          textRef.current = value;
+          setText(value);
+        }
+      }
+    }
   };
 
   const onKeyDown = (e) => {
@@ -264,15 +350,30 @@ const AdminChat = () => {
       submit();
     }
     if (e.key === "Escape") {
-      setEditing(null);
-      setReplyTo(null);
+      if (editing) cancelEdit();
+      else setReplyTo(null);
     }
   };
 
   const onPickFiles = (e) => {
     const chosen = Array.from(e.target.files || []);
-    setFiles((prev) => [...prev, ...chosen].slice(0, MAX_FILES));
+    addFiles(chosen);
     e.target.value = "";
+  };
+
+  const addFiles = (chosen) => {
+    setFiles((prev) => {
+      if (prev.length + chosen.length > MAX_FILES) {
+        alert(`You can attach up to ${MAX_FILES} files.`);
+      }
+      return [...prev, ...chosen].slice(0, MAX_FILES);
+    });
+  };
+
+  const onDropFiles = (event) => {
+    event.preventDefault();
+    setDraggingFiles(false);
+    addFiles(Array.from(event.dataTransfer?.files || []));
   };
 
   const startReply = (m) => {
@@ -285,12 +386,14 @@ const AdminChat = () => {
     setEditing(m);
     setReplyTo(null);
     setFiles([]);
+    textRef.current = m.content || "";
     setText(m.content || "");
     setPicked(null);
     inputRef.current?.focus();
   };
   const cancelEdit = () => {
     setEditing(null);
+    textRef.current = "";
     setText("");
     resetHeight();
   };
@@ -303,6 +406,44 @@ const AdminChat = () => {
       alert(e.message || "Could not delete the message.");
     }
   };
+
+  const openForward = (message) => {
+    setPicked(null);
+    setForwardMessage(message);
+  };
+
+  const forwardTo = async (destination) => {
+    if (!forwardMessage) return;
+    setForwarding(true);
+    try {
+      const filesToForward = await Promise.all(
+        (forwardMessage.attachments || []).map(async (attachment) => {
+          if (!attachment.url) {
+            throw new Error(`${attachment.fileName || "An attachment"} is unavailable.`);
+          }
+          const response = await fetch(attachment.url);
+          if (!response.ok) {
+            throw new Error(`Could not download ${attachment.fileName || "an attachment"} for forwarding.`);
+          }
+          const blob = await response.blob();
+          return new File([blob], attachment.fileName || "attachment", {
+            type: blob.type || attachment.mimeType || "",
+          });
+        })
+      );
+      await sendTo(destination, { text: forwardMessage.content || "", files: filesToForward });
+      setForwardMessage(null);
+    } catch (error) {
+      alert(error.message || "Could not forward the message.");
+    } finally {
+      setForwarding(false);
+    }
+  };
+
+  const forwardDestinations = [
+    ...chatDestinations,
+    ...directs.filter((destination) => !destination.chatId),
+  ];
 
   /* ---------- group actions ---------- */
   const guard = async (fn, fallback) => {
@@ -504,6 +645,14 @@ const AdminChat = () => {
                   >
                     <span className="w-4 text-center opacity-70">#</span>
                     <span className="truncate">{c.name}</span>
+                    {draftKeys.has(draftKeyFor(meId, c)) && (
+                      <FaPen
+                        title="Saved draft"
+                        aria-label="Saved draft"
+                        size={10}
+                        className="shrink-0 text-emerald-300"
+                      />
+                    )}
                     <Unread n={c.unread} />
                   </SideRow>
                 ))}
@@ -528,6 +677,14 @@ const AdminChat = () => {
                   >
                     <Tile name={c.name} size={20} />
                     <span className="truncate">{c.name}</span>
+                    {draftKeys.has(draftKeyFor(meId, c)) && (
+                      <FaPen
+                        title="Saved draft"
+                        aria-label="Saved draft"
+                        size={10}
+                        className="shrink-0 text-emerald-300"
+                      />
+                    )}
                     <Unread n={c.unread} />
                   </SideRow>
                 ))}
@@ -551,7 +708,22 @@ const AdminChat = () => {
 
           {/* ================= CONVERSATION ================= */}
           <section
-            className={`${active ? "flex" : "hidden md:flex"} flex-1 min-w-0 flex-col relative bg-white`}
+            onDragEnter={(event) => {
+              if (Array.from(event.dataTransfer?.types || []).includes("Files")) {
+                event.preventDefault();
+                setDraggingFiles(true);
+              }
+            }}
+            onDragOver={(event) => {
+              if (Array.from(event.dataTransfer?.types || []).includes("Files")) {
+                event.preventDefault();
+              }
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setDraggingFiles(false);
+            }}
+            onDrop={onDropFiles}
+            className={`${active ? "flex" : "hidden md:flex"} flex-1 min-w-0 flex-col relative bg-white ${draggingFiles ? "ring-4 ring-inset ring-teal-400 bg-teal-50/40" : ""}`}
           >
             {!active ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-8 gap-2 bg-gray-50/60">
@@ -773,7 +945,7 @@ const AdminChat = () => {
                     const mine = String(m.sender) === String(meId);
                     const sender = nameOf(m.senderInfo);
                     const seenCount = (m.readBy || []).filter(
-                      (x) => String(x) !== String(meId),
+                      (reader) => readerId(reader) !== String(meId),
                     ).length;
                     const barOpen = picked === m._id;
                     return (
@@ -852,9 +1024,9 @@ const AdminChat = () => {
                               </button>
                             </p>
                           )}
-                          {mine && m._id === lastMineId && seenCount > 0 && (
+                          {mine && !isGroup && m._id === lastMineId && seenCount > 0 && (
                             <p className="text-[10px] text-teal-600 font-semibold">
-                              {isGroup ? `Seen by ${seenCount}` : "Seen"}
+                              Seen
                             </p>
                           )}
                         </div>
@@ -862,32 +1034,60 @@ const AdminChat = () => {
                         {!m.pending && !m.failed && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className={`absolute right-3 -top-3 ${barOpen ? "flex" : "hidden group-hover:flex"} items-center bg-white border border-gray-200 rounded-md shadow-sm z-10`}
+                            className={`absolute right-3 -top-3 ${barOpen ? "flex" : "hidden group-hover:flex"} items-center gap-0.5 bg-white border border-gray-200 rounded-md shadow-sm z-10`}
                           >
                             <button
-                              title="Reply"
-                              onClick={() => startReply(m)}
-                              className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-teal-700 hover:bg-teal-50 rounded-l-md"
+                              title="Forward"
+                              aria-label="Forward message"
+                              onClick={() => openForward(m)}
+                              className="h-7 px-2 flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-teal-700 hover:bg-teal-50 rounded-l-md"
                             >
-                              <MdReply size={15} />
+                              <FaShare size={11} />
                             </button>
-                            {mine && (
-                              <button
-                                title="Edit"
-                                onClick={() => startEdit(m)}
-                                className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-teal-700 hover:bg-teal-50"
-                              >
-                                <MdEdit size={14} />
-                              </button>
-                            )}
-                            {(mine || canManage) && (
-                              <button
-                                title="Delete"
-                                onClick={() => onDelete(m)}
-                                className="w-7 h-7 flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-r-md"
-                              >
-                                <MdDelete size={14} />
-                              </button>
+                            <button
+                              title="More"
+                              aria-label="More message actions"
+                              onClick={() => setPicked((current) => current === m._id ? null : m._id)}
+                              className="h-7 px-2 flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-teal-700 hover:bg-teal-50"
+                            >
+                              <FaEllipsisH size={13} />
+                            </button>
+                            {barOpen && (
+                              <div className="absolute right-0 top-full mt-1 min-w-36 overflow-hidden rounded-md border border-gray-200 bg-white py-1 shadow-lg">
+                                {isGroup && mine && (
+                                  <button
+                                    onClick={() => {
+                                      setSeenByMessage(m);
+                                      setPicked(null);
+                                    }}
+                                    className="w-full px-3 py-1.5 text-left text-xs text-gray-700 hover:bg-teal-50"
+                                  >
+                                    Seen by
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => startReply(m)}
+                                  className="w-full px-3 py-1.5 text-left text-xs text-gray-700 hover:bg-teal-50"
+                                >
+                                  Reply
+                                </button>
+                                {mine && (
+                                  <button
+                                    onClick={() => startEdit(m)}
+                                    className="w-full px-3 py-1.5 text-left text-xs text-gray-700 hover:bg-teal-50"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                                {(mine || canManage) && (
+                                  <button
+                                    onClick={() => onDelete(m)}
+                                    className="w-full px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50"
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                         )}
@@ -905,6 +1105,99 @@ const AdminChat = () => {
                   >
                     <MdKeyboardArrowDown size={22} />
                   </button>
+                )}
+
+                {seenByMessage && (
+                  <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/30 p-4">
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Seen by"
+                      className="w-full max-w-sm rounded-xl bg-white shadow-xl"
+                    >
+                      <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+                        <h3 className="font-bold text-gray-800">Seen by</h3>
+                        <button
+                          onClick={() => setSeenByMessage(null)}
+                          aria-label="Close seen by"
+                          className="rounded p-1 text-gray-500 hover:bg-gray-100"
+                        >
+                          <MdClose size={18} />
+                        </button>
+                      </div>
+                      <div className="max-h-72 overflow-y-auto p-2">
+                        {Array.from(new Set((seenByMessage.readBy || [])
+                          .map(readerId)
+                          .filter((id) => id !== String(meId))))
+                          .map((id) => {
+                            const reader = members.find((member) => String(member.user) === id);
+                            const readerName = memberMap[id]?.name || (reader ? memberName(reader) : "Member");
+                            return (
+                              <div key={id} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
+                                <span className="flex size-8 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-teal-800">
+                                  {initialsFor(readerName)}
+                                </span>
+                                <span className="text-sm font-medium text-gray-700">{readerName}</span>
+                              </div>
+                            );
+                          })}
+                        {!(seenByMessage.readBy || []).some((reader) =>
+                          readerId(reader) !== String(meId)
+                        ) && (
+                          <p className="px-3 py-5 text-center text-sm text-gray-500">
+                            No one has seen this message yet.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {forwardMessage && (
+                  <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/30 p-4">
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Forward message"
+                      className="w-full max-w-md rounded-xl bg-white shadow-xl"
+                    >
+                      <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+                        <h3 className="font-bold text-gray-800">Forward message</h3>
+                        <button
+                          onClick={() => setForwardMessage(null)}
+                          aria-label="Close forwarding"
+                          disabled={forwarding}
+                          className="rounded p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+                        >
+                          <MdClose size={18} />
+                        </button>
+                      </div>
+                      <p className="truncate border-b border-gray-100 px-4 py-2 text-xs text-gray-500">
+                        {forwardMessage.content || `${forwardMessage.attachments?.length || 0} attachment(s)`}
+                      </p>
+                      <div className="max-h-72 overflow-y-auto p-2">
+                        {forwardDestinations.map((destination) => (
+                          <button
+                            key={destination.key}
+                            onClick={() => forwardTo(destination)}
+                            disabled={forwarding}
+                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-700 hover:bg-teal-50 disabled:opacity-50"
+                          >
+                            {destination.type === "group" ? (
+                              <span className="flex size-7 items-center justify-center rounded-md bg-teal-100 font-bold text-teal-800">#</span>
+                            ) : (
+                              <Tile name={destination.name} size={28} />
+                            )}
+                            <span className="truncate">{destination.name}</span>
+                            {forwarding && <span className="ml-auto text-xs text-gray-400">Forwarding…</span>}
+                          </button>
+                        ))}
+                        {forwardDestinations.length === 0 && (
+                          <p className="px-3 py-5 text-center text-sm text-gray-500">No destination chats available.</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 )}
 
                 {/* composer */}
@@ -926,7 +1219,7 @@ const AdminChat = () => {
                         <button
                           key={e}
                           onClick={() => {
-                            setText((t) => t + e);
+                            updateText(textRef.current + e);
                             inputRef.current?.focus();
                           }}
                           className="h-8 rounded-md hover:bg-teal-50 text-lg"
@@ -990,7 +1283,12 @@ const AdminChat = () => {
                       rows={1}
                       value={text}
                       onChange={(e) => {
-                        setText(e.target.value);
+                        if (editing) {
+                          textRef.current = e.target.value;
+                          setText(e.target.value);
+                        } else {
+                          updateText(e.target.value);
+                        }
                         if (!editing) notifyTyping();
                       }}
                       onInput={(e) => {
