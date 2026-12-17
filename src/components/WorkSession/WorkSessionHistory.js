@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Search, Download, RefreshCw, Eye,
   AlertCircle, Clock, Coffee, Activity, PauseCircle,
@@ -16,6 +16,132 @@ import { hasEmployeePermission } from '../../utils/employeeAccess';
 // (idle_end.duration is only whole minutes, so it hides short delays).
 // =====================================================================
 const IST_TZ = 'Asia/Kolkata';
+const IST_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: IST_TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const getTodayIST = () => IST_DATE_FORMATTER.format(new Date());
+
+const formatDateIST = (value) =>
+  value ? IST_DATE_FORMATTER.format(new Date(value)) : null;
+
+// Parse "HH:MM:SS" or "MM:SS" -> minutes
+const parseHMS = (str) => {
+  if (!str || typeof str !== 'string') return null;
+  const parts = str.split(':').map((n) => parseInt(n, 10) || 0);
+  if (parts.length === 3) return parts[0] * 60 + parts[1] + parts[2] / 60;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return null;
+};
+
+const computeBreakMinutes = (rec) => {
+  let lunch = typeof rec?.lunchTakenSec === 'number'
+    ? rec.lunchTakenSec / 60
+    : (typeof rec?.lunchDuration === 'number' ? rec.lunchDuration : 0);
+  let tea = typeof rec?.teaTakenSec === 'number'
+    ? rec.teaTakenSec / 60
+    : (typeof rec?.teaDuration === 'number' ? rec.teaDuration : 0);
+  let other = typeof rec?.otherBreakSec === 'number'
+    ? rec.otherBreakSec / 60
+    : (typeof rec?.otherBreakDuration === 'number' ? rec.otherBreakDuration : 0);
+
+  if (
+    rec?.lunchTakenSec == null &&
+    rec?.teaTakenSec == null &&
+    !lunch &&
+    !tea &&
+    Array.isArray(rec?.breaks) &&
+    rec.breaks.length > 0
+  ) {
+    const nowMs = Date.now();
+    rec.breaks.forEach((b) => {
+      const durMin = typeof b.duration === 'number'
+        ? b.duration
+        : (b.startTime
+          ? Math.max(0, ((b.endTime ? new Date(b.endTime).getTime() : nowMs) - new Date(b.startTime).getTime()) / 60000)
+          : 0);
+      const r = String(b.reason || b.type || '').toLowerCase();
+      if (r.includes('lunch')) lunch += durMin;
+      else if (r.includes('tea') || r.includes('refresh')) tea += durMin;
+      else other += durMin;
+    });
+  }
+
+  const total = typeof rec?.totalBreakDuration === 'number' && rec.totalBreakDuration > 0
+    ? rec.totalBreakDuration
+    : lunch + tea + other;
+
+  return {
+    lunchDuration: lunch,
+    teaDuration: tea,
+    otherBreakDuration: other,
+    totalBreakDuration: total,
+    totalBreakCount: rec?.totalBreakCount ?? (Array.isArray(rec?.breaks) ? rec.breaks.length : 0),
+  };
+};
+
+const applyTrackingToSessions = (list, activeEmployeesList, todayIST) => {
+  const trackingMap = {};
+  (activeEmployeesList || []).forEach((emp) => {
+    if (emp?.employeeId) {
+      trackingMap[String(emp.employeeId).toLowerCase()] = emp;
+    }
+  });
+
+  return list.map((s) => {
+    const sessionDateIST = formatDateIST(s.date);
+    const t = sessionDateIST === todayIST
+      ? trackingMap[String(s.employeeId || '').toLowerCase()]
+      : null;
+
+    if (!t) {
+      const fallbackBreaks = computeBreakMinutes(s);
+      return {
+        ...s,
+        lunchDuration: s.lunchDuration || fallbackBreaks.lunchDuration,
+        teaDuration: s.teaDuration || fallbackBreaks.teaDuration,
+        otherBreakDuration: s.otherBreakDuration || fallbackBreaks.otherBreakDuration,
+        totalBreakDuration: s.totalBreakDuration || fallbackBreaks.totalBreakDuration,
+        totalBreakCount: s.totalBreakCount ?? fallbackBreaks.totalBreakCount,
+      };
+    }
+
+    let workingMin = parseHMS(t.workingTimeFormatted);
+    if (workingMin === null && typeof t.workingSeconds === 'number') {
+      workingMin = t.workingSeconds / 60;
+    }
+    if (workingMin === null) {
+      workingMin = t.currentWorkDuration ?? t.totalWorkDuration ?? s.totalWorkDuration ?? 0;
+    }
+
+    let delayMin = parseHMS(t.delayTimeFormatted);
+    if (delayMin === null && typeof t.delaySeconds === 'number') {
+      delayMin = t.delaySeconds / 60;
+    }
+    if (delayMin === null) {
+      delayMin = t.totalIdleTime ?? s.totalIdleTime ?? 0;
+    }
+
+    const breakStats = computeBreakMinutes({
+      ...t,
+      breaks: t.breaks || s.breaks || [],
+    });
+
+    return {
+      ...s,
+      totalWorkDuration: workingMin,
+      totalIdleTime: delayMin,
+      ...breakStats,
+      status: t.status || s.status,
+      breaks: t.breaks || s.breaks || [],
+      activityLogs: t.activityLogs || s.activityLogs || [],
+    };
+  });
+};
+
 const can = (action) =>
   hasEmployeePermission("workSession", "All Work Sessions", action);
 
@@ -680,7 +806,6 @@ const DelayRequestsPanel = ({
 };
 
 const WorkSessionHistory = () => {
-  const [sessions, setSessions] = useState([]);
   const [enrichedSessions, setEnrichedSessions] = useState([]); // ✅ with tracking data
   const [statistics, setStatistics] = useState({
     totalSessions: 0,
@@ -711,11 +836,6 @@ const WorkSessionHistory = () => {
   const [modalLogs, setModalLogs] = useState(null);
   const [modalDelayLoading, setModalDelayLoading] = useState(false);
 
-  const getTodayIST = () => {
-    const now = new Date();
-    const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-    return ist.toISOString().split('T')[0];
-  };
   const today = getTodayIST();
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -732,23 +852,29 @@ const WorkSessionHistory = () => {
   const itemsPerPage = 12;
 
   const [employees, setEmployees] = useState([]);
+  const sessionsAbortRef = useRef(null);
 
   // Fetch employees
   useEffect(() => {
+    const controller = new AbortController();
     const fetchEmployees = async () => {
       try {
         const res = await fetch(`${API_BASE_URL}/staff/all?limit=1000`, {
           headers: getAuthHeaders(),
+          signal: controller.signal,
         });
         const data = await res.json();
         if (data.success && Array.isArray(data.data)) {
           setEmployees(data.data);
         }
       } catch (err) {
-        console.error('Error fetching employees:', err);
+        if (err.name !== 'AbortError') {
+          console.error('Error fetching employees:', err);
+        }
       }
     };
     fetchEmployees();
+    return () => controller.abort();
   }, []);
 
   // ✅ Format helpers
@@ -759,24 +885,25 @@ const WorkSessionHistory = () => {
     return `${h}h ${min}m`;
   };
 
-  // ✅ Parse "HH:MM:SS" → minutes
-  const parseHMS = (str) => {
-    if (!str || typeof str !== 'string') return null;
-    const parts = str.split(':').map(n => parseInt(n, 10) || 0);
-    if (parts.length === 3) {
-      return parts[0] * 60 + parts[1] + parts[2] / 60;
-    }
-    if (parts.length === 2) {
-      return parts[0] * 60 + parts[1];
-    }
-    return null;
-  };
+  const dateRangeIncludesToday =
+    (!dateRange.startDate || dateRange.startDate <= today) &&
+    (!dateRange.endDate || dateRange.endDate >= today);
 
-  // ✅ Fetch sessions (base info)
-  const fetchSessions = async () => {
-    setRefreshing(true);
-    setError(null);
+  // ✅ Fetch sessions + bulk live tracking (at most 2 API calls instead of N+1 per employee)
+  const fetchSessions = useCallback(async ({ silent = false } = {}) => {
+    if (sessionsAbortRef.current) {
+      sessionsAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    sessionsAbortRef.current = controller;
+
+    if (!silent) {
+      setRefreshing(true);
+      setError(null);
+    }
+
     try {
+      const todayIST = getTodayIST();
       const params = new URLSearchParams();
       params.append('page', currentPage);
       params.append('limit', itemsPerPage);
@@ -785,162 +912,90 @@ const WorkSessionHistory = () => {
       if (dateRange.endDate) params.append('endDate', dateRange.endDate);
       if (statusFilter) params.append('status', statusFilter);
 
-      const url = `${API_BASE_URL}/staff/all-sessions?${params.toString()}`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
+      const includeToday =
+        (!dateRange.startDate || dateRange.startDate <= todayIST) &&
+        (!dateRange.endDate || dateRange.endDate >= todayIST);
+
+      const headers = getAuthHeaders();
+      const sessionsPromise = fetch(`${API_BASE_URL}/staff/all-sessions?${params.toString()}`, {
+        headers,
+        signal: controller.signal,
+      });
+
+      const activePromise = includeToday
+        ? fetch(`${API_BASE_URL}/work-session/active-employees`, {
+            headers,
+            signal: controller.signal,
+          }).catch(() => null)
+        : Promise.resolve(null);
+
+      const [res, activeRes] = await Promise.all([sessionsPromise, activePromise]);
 
       if (res.status === 401) throw new Error('Unauthorized. Please login again.');
       if (res.status === 500) throw new Error('Server error. Please try again later.');
 
       const data = await res.json();
+      if (controller.signal.aborted) return;
 
       if (data.success) {
         const list = data.data.sessions || [];
-        setSessions(list);
+        let activeEmployeesList = [];
+        if (activeRes && activeRes.ok) {
+          const activeJson = await activeRes.json().catch(() => null);
+          if (activeJson?.success && Array.isArray(activeJson.data)) {
+            activeEmployeesList = activeJson.data;
+          }
+        }
+
+        const enriched = applyTrackingToSessions(list, activeEmployeesList, todayIST);
+        setEnrichedSessions(enriched);
         setTotalPages(data.data.pagination?.pages || 1);
         setTotalRecords(data.data.pagination?.total || list.length);
 
-        // ✅ Fetch tracking data for each unique employee (parallel)
-        await enrichWithTracking(list);
-
-        // Stats
-        if (data.data.statistics) {
-          setStatistics(prev => ({
-            ...prev,
-            totalSessions: data.data.statistics.totalSessions || list.length,
-            totalWorkHours: data.data.statistics.totalWorkHours || '0.00',
-            totalIdleHours: data.data.statistics.totalIdleHours || '0.00',
-            workingCount: data.data.statistics.workingCount || 0,
-            idleCount: data.data.statistics.idleCount || 0,
-            onBreakCount: data.data.statistics.onBreakCount || 0,
-            completedCount: data.data.statistics.completedCount || 0,
-          }));
-        }
-      } else {
-        setSessions([]);
+        const sum = (arr, key) => arr.reduce((a, s) => a + (s[key] || 0), 0);
+        setStatistics({
+          totalSessions: data.data.statistics?.totalSessions || list.length,
+          totalWorkHours: (sum(enriched, 'totalWorkDuration') / 60).toFixed(2),
+          totalIdleHours: (sum(enriched, 'totalIdleTime') / 60).toFixed(2),
+          totalLunchHours: (sum(enriched, 'lunchDuration') / 60).toFixed(2),
+          totalTeaHours: (sum(enriched, 'teaDuration') / 60).toFixed(2),
+          totalBreakHours: (sum(enriched, 'totalBreakDuration') / 60).toFixed(2),
+          workingCount: enriched.filter((s) => s.status === 'working').length,
+          idleCount: enriched.filter((s) => s.status === 'idle').length,
+          onBreakCount: enriched.filter((s) =>
+            ['on_break', 'lunch_break', 'tea_break'].includes(s.status)
+          ).length,
+          completedCount: enriched.filter((s) => s.status === 'completed').length,
+        });
+      } else if (!silent) {
         setEnrichedSessions([]);
         setError(data.message || 'Failed to load sessions');
       }
     } catch (err) {
+      if (err.name === 'AbortError') return;
       console.error('Error fetching sessions:', err);
-      setError(err.message || 'Network error');
-      setSessions([]);
-      setEnrichedSessions([]);
+      if (!silent) {
+        setError(err.message || 'Network error');
+        setEnrichedSessions([]);
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        if (!silent) setRefreshing(false);
+      }
     }
-  };
-
-  // ✅ Enrich each session with tracking data
-  const enrichWithTracking = async (list) => {
-    try {
-      // Only today's sessions can use the employee's live tracking data.
-      const todayIST = getTodayIST();
-      const todaySessions = list.filter(s => {
-        if (!s.date) return false;
-        const sessionDateIST = new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Asia/Kolkata',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        }).format(new Date(s.date));
-        return sessionDateIST === todayIST;
-      });
-      const uniqueEmpIds = [...new Set(todaySessions.map(s => s.employeeId))];
-
-      // Parallel fetch from /api/staff/tracking/:employeeId
-      const trackingResults = await Promise.all(
-        uniqueEmpIds.map(async (empId) => {
-          try {
-            const res = await fetch(`${API_BASE_URL}/staff/employee-sessions/${empId}`, {
-              headers: getAuthHeaders(),
-            });
-            if (!res.ok) return { empId, data: null };
-            const json = await res.json();
-            return { empId, data: json.success ? json.data : null };
-          } catch {
-            return { empId, data: null };
-          }
-        })
-      );
-
-      // Map empId → tracking data
-      const trackingMap = {};
-      trackingResults.forEach(({ empId, data }) => {
-        if (data) trackingMap[empId] = data;
-      });
-
-      // Enrich each session
-      const enriched = list.map(s => {
-        const sessionDateIST = s.date
-          ? new Intl.DateTimeFormat('en-CA', {
-              timeZone: 'Asia/Kolkata',
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            }).format(new Date(s.date))
-          : null;
-        if (sessionDateIST !== todayIST) return s;
-
-        const t = trackingMap[s.employeeId];
-        if (!t) return s;
-
-        // ✅ Parse formatted durations to minutes
-        let workingMin = parseHMS(t.workingTimeFormatted);
-        if (workingMin === null) workingMin = t.totalWorkDuration || 0;
-
-        let delayMin = parseHMS(t.delayTimeFormatted);
-        if (delayMin === null) delayMin = t.totalIdleTime || 0;
-
-        return {
-          ...s,
-          // ✅ Correct working time (matches popup)
-          totalWorkDuration: workingMin,
-          // ✅ Correct idle/delay (matches popup)
-          totalIdleTime: delayMin,
-          // ✅ Break durations from tracking API
-          lunchDuration: t.lunchDuration || 0,
-          teaDuration: t.teaDuration || 0,
-          otherBreakDuration: t.otherBreakDuration || 0,
-          totalBreakDuration: t.totalBreakDuration || 0,
-          totalBreakCount: t.totalBreakCount || 0,
-          // ✅ Status from tracking (live)
-          status: t.status || s.status,
-          // Keep original breaks for modal
-          breaks: t.breaks || s.breaks || [],
-          activityLogs: t.activityLogs || s.activityLogs || [],
-        };
-      });
-
-      setEnrichedSessions(enriched);
-
-      // ✅ Recompute statistics from enriched data
-      const sum = (arr, key) => arr.reduce((a, s) => a + (s[key] || 0), 0);
-
-      setStatistics(prev => ({
-        ...prev,
-        totalWorkHours: (sum(enriched, 'totalWorkDuration') / 60).toFixed(2),
-        totalIdleHours: (sum(enriched, 'totalIdleTime') / 60).toFixed(2),
-        totalLunchHours: (sum(enriched, 'lunchDuration') / 60).toFixed(2),
-        totalTeaHours: (sum(enriched, 'teaDuration') / 60).toFixed(2),
-        totalBreakHours: (sum(enriched, 'totalBreakDuration') / 60).toFixed(2),
-        workingCount: enriched.filter(s => s.status === 'working').length,
-        idleCount: enriched.filter(s => s.status === 'idle').length,
-        onBreakCount: enriched.filter(s => ['on_break', 'lunch_break', 'tea_break'].includes(s.status)).length,
-        completedCount: enriched.filter(s => s.status === 'completed').length,
-      }));
-    } catch (err) {
-      console.error('Error enriching with tracking:', err);
-      setEnrichedSessions(list);
-    }
-  };
+  }, [currentPage, employeeFilter, statusFilter, dateRange.startDate, dateRange.endDate]);
 
   useEffect(() => {
     fetchSessions();
-  }, [currentPage, employeeFilter, statusFilter, dateRange]);
+    return () => {
+      sessionsAbortRef.current?.abort();
+    };
+  }, [fetchSessions]);
 
   // ===== Pending delay request count (badge on the header button) =====
-  const fetchPendingDelayCount = async () => {
+  const fetchPendingDelayCount = useCallback(async () => {
+    if (!can("edit")) return;
     try {
       const data = await delayFetch('?status=pending&limit=1');
       setPendingDelayCount(data.summary?.pending ?? data.pagination?.total ?? 0);
@@ -948,13 +1003,16 @@ const WorkSessionHistory = () => {
       // the badge is optional; keep the last known value
       console.error('Error fetching pending delay requests:', err);
     }
-  };
+  }, []);
 
   useEffect(() => {
+    if (!can("edit")) return undefined;
     fetchPendingDelayCount();
-    const interval = setInterval(fetchPendingDelayCount, 30000);
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchPendingDelayCount();
+    }, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchPendingDelayCount]);
 
   const openDelayPanel = ({ sessionId = '', employeeId = '', title = '' } = {}) => {
     if (!can("edit")) return;
@@ -1016,19 +1074,13 @@ const WorkSessionHistory = () => {
   // Live second-by-second increment for active work sessions
   useEffect(() => {
     const ticker = setInterval(() => {
+      const todayIST = getTodayIST();
       setEnrichedSessions(prevList => {
         if (!prevList || prevList.length === 0) return prevList;
         let changed = false;
         const nextList = prevList.map(session => {
-          const sessionDateIST = session.date
-            ? new Intl.DateTimeFormat('en-CA', {
-                timeZone: 'Asia/Kolkata',
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-              }).format(new Date(session.date))
-            : null;
-          if (sessionDateIST !== getTodayIST() || session.status === 'completed' || session.endTime) return session;
+          const sessionDateIST = formatDateIST(session.date);
+          if (sessionDateIST !== todayIST || session.status === 'completed' || session.endTime) return session;
 
           const status = String(session.status || '').toLowerCase();
           const isLunch = status === 'lunch_break';
@@ -1067,43 +1119,23 @@ const WorkSessionHistory = () => {
     return () => clearInterval(ticker);
   }, []);
 
-  // Refresh live work, idle, and break durations every 30 seconds.
+  // Refresh live work, idle, and break durations every 30 seconds (only when viewing today).
   useEffect(() => {
-    let cancelled = false;
-    const refreshWorkDurations = async () => {
-      const params = new URLSearchParams();
-      params.append('page', currentPage);
-      params.append('limit', itemsPerPage);
-      if (employeeFilter) params.append('employeeId', employeeFilter);
-      if (dateRange.startDate) params.append('startDate', dateRange.startDate);
-      if (dateRange.endDate) params.append('endDate', dateRange.endDate);
-      if (statusFilter) params.append('status', statusFilter);
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/staff/all-sessions?${params.toString()}`, {
-          headers: getAuthHeaders(),
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (cancelled || !data.success || !Array.isArray(data.data?.sessions)) return;
-
-        setSessions(data.data.sessions);
-        await enrichWithTracking(data.data.sessions);
-      } catch (err) {
-        console.error('Error refreshing work durations:', err);
+    if (!dateRangeIncludesToday) return undefined;
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchSessions({ silent: true });
       }
-    };
-
-    const interval = setInterval(refreshWorkDurations, 30000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [currentPage, employeeFilter, statusFilter, dateRange]);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [dateRangeIncludesToday, fetchSessions]);
 
   const handleSearch = () => {
-    setCurrentPage(1);
-    fetchSessions();
+    if (currentPage !== 1) {
+      setCurrentPage(1);
+    } else {
+      fetchSessions();
+    }
   };
 
   const handleRefresh = () => {
@@ -1289,7 +1321,7 @@ const WorkSessionHistory = () => {
             </div>
 
             <select className="h-11 px-3.5 border border-slate-200 rounded-2xl bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-              value={employeeFilter} onChange={e => setEmployeeFilter(e.target.value)}>
+              value={employeeFilter} onChange={e => { setEmployeeFilter(e.target.value); setCurrentPage(1); }}>
               <option value="">All Employees ({employees.length})</option>
               {employees.map(emp => (
                 <option key={emp.employeeId} value={emp.employeeId}>
@@ -1299,7 +1331,7 @@ const WorkSessionHistory = () => {
             </select>
 
             <select className="h-11 px-3.5 border border-slate-200 rounded-2xl bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-              value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+              value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setCurrentPage(1); }}>
               <option value="">All Statuses</option>
               <option value="working">Working</option>
               <option value="idle">Idle / Delay</option>
@@ -1318,12 +1350,12 @@ const WorkSessionHistory = () => {
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">From Date</label>
                 <input type="date" className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-slate-50 text-xs"
-                  value={dateRange.startDate} onChange={e => setDateRange(p => ({ ...p, startDate: e.target.value }))} />
+                  value={dateRange.startDate} onChange={e => { setDateRange(p => ({ ...p, startDate: e.target.value })); setCurrentPage(1); }} />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">To Date</label>
                 <input type="date" className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-slate-50 text-xs"
-                  value={dateRange.endDate} onChange={e => setDateRange(p => ({ ...p, endDate: e.target.value }))} />
+                  value={dateRange.endDate} onChange={e => { setDateRange(p => ({ ...p, endDate: e.target.value })); setCurrentPage(1); }} />
               </div>
             </div>
 
