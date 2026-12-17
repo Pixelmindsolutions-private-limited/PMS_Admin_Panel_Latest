@@ -142,6 +142,24 @@ const applyTrackingToSessions = (list, activeEmployeesList, todayIST) => {
   });
 };
 
+const computeSessionStatistics = (enriched, totalSessionsFallback) => {
+  const sum = (arr, key) => arr.reduce((a, s) => a + (s[key] || 0), 0);
+  return {
+    totalSessions: totalSessionsFallback ?? enriched.length,
+    totalWorkHours: (sum(enriched, 'totalWorkDuration') / 60).toFixed(2),
+    totalIdleHours: (sum(enriched, 'totalIdleTime') / 60).toFixed(2),
+    totalLunchHours: (sum(enriched, 'lunchDuration') / 60).toFixed(2),
+    totalTeaHours: (sum(enriched, 'teaDuration') / 60).toFixed(2),
+    totalBreakHours: (sum(enriched, 'totalBreakDuration') / 60).toFixed(2),
+    workingCount: enriched.filter((s) => s.status === 'working').length,
+    idleCount: enriched.filter((s) => s.status === 'idle').length,
+    onBreakCount: enriched.filter((s) =>
+      ['on_break', 'lunch_break', 'tea_break'].includes(s.status)
+    ).length,
+    completedCount: enriched.filter((s) => s.status === 'completed').length,
+  };
+};
+
 const can = (action) =>
   hasEmployeePermission("workSession", "All Work Sessions", action);
 
@@ -841,6 +859,10 @@ const WorkSessionHistory = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [employeeFilter, setEmployeeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [draftDateRange, setDraftDateRange] = useState({
+    startDate: today,
+    endDate: today,
+  });
   const [dateRange, setDateRange] = useState({
     startDate: today,
     endDate: today,
@@ -852,29 +874,43 @@ const WorkSessionHistory = () => {
   const itemsPerPage = 12;
 
   const [employees, setEmployees] = useState([]);
-  const sessionsAbortRef = useRef(null);
+  const sessionsRequestRef = useRef(0);
+  const secondaryAbortRef = useRef(null);
+  const secondaryLoadedRef = useRef(false);
 
-  // Fetch employees
-  useEffect(() => {
-    const controller = new AbortController();
-    const fetchEmployees = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/staff/all?limit=1000`, {
-          headers: getAuthHeaders(),
-          signal: controller.signal,
-        });
-        const data = await res.json();
-        if (data.success && Array.isArray(data.data)) {
-          setEmployees(data.data);
-        }
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          console.error('Error fetching employees:', err);
-        }
+  const fetchEmployees = useCallback(async (signal) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/staff/all?limit=1000`, {
+        headers: getAuthHeaders(),
+        signal,
+      });
+      const data = await res.json();
+      if (!signal?.aborted && data.success && Array.isArray(data.data)) {
+        setEmployees(data.data);
       }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        console.error('Error fetching employees:', err);
+      }
+    }
+  }, []);
+
+  // ===== Pending delay request count (badge on the header button) =====
+  const fetchPendingDelayCount = useCallback(async () => {
+    if (!can("edit")) return;
+    try {
+      const data = await delayFetch('?status=pending&limit=1');
+      setPendingDelayCount(data.summary?.pending ?? data.pagination?.total ?? 0);
+    } catch (err) {
+      // the badge is optional; keep the last known value
+      console.error('Error fetching pending delay requests:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      secondaryAbortRef.current?.abort();
     };
-    fetchEmployees();
-    return () => controller.abort();
   }, []);
 
   // ✅ Format helpers
@@ -885,17 +921,10 @@ const WorkSessionHistory = () => {
     return `${h}h ${min}m`;
   };
 
-  const dateRangeIncludesToday =
-    (!dateRange.startDate || dateRange.startDate <= today) &&
-    (!dateRange.endDate || dateRange.endDate >= today);
-
-  // ✅ Fetch sessions + bulk live tracking (at most 2 API calls instead of N+1 per employee)
+  // ✅ First fetch required /staff/all-sessions and render immediately,
+  // then load active-employees and secondary metadata non-blocking in the background.
   const fetchSessions = useCallback(async ({ silent = false } = {}) => {
-    if (sessionsAbortRef.current) {
-      sessionsAbortRef.current.abort();
-    }
-    const controller = new AbortController();
-    sessionsAbortRef.current = controller;
+    const requestId = ++sessionsRequestRef.current;
 
     if (!silent) {
       setRefreshing(true);
@@ -912,107 +941,87 @@ const WorkSessionHistory = () => {
       if (dateRange.endDate) params.append('endDate', dateRange.endDate);
       if (statusFilter) params.append('status', statusFilter);
 
-      const includeToday =
-        (!dateRange.startDate || dateRange.startDate <= todayIST) &&
-        (!dateRange.endDate || dateRange.endDate >= todayIST);
-
       const headers = getAuthHeaders();
-      const sessionsPromise = fetch(`${API_BASE_URL}/staff/all-sessions?${params.toString()}`, {
+      const res = await fetch(`${API_BASE_URL}/staff/all-sessions?${params.toString()}`, {
         headers,
-        signal: controller.signal,
       });
-
-      const activePromise = includeToday
-        ? fetch(`${API_BASE_URL}/work-session/active-employees`, {
-            headers,
-            signal: controller.signal,
-          }).catch(() => null)
-        : Promise.resolve(null);
-
-      const [res, activeRes] = await Promise.all([sessionsPromise, activePromise]);
 
       if (res.status === 401) throw new Error('Unauthorized. Please login again.');
       if (res.status === 500) throw new Error('Server error. Please try again later.');
 
       const data = await res.json();
-      if (controller.signal.aborted) return;
+      if (requestId !== sessionsRequestRef.current) return;
 
       if (data.success) {
         const list = data.data.sessions || [];
-        let activeEmployeesList = [];
-        if (activeRes && activeRes.ok) {
-          const activeJson = await activeRes.json().catch(() => null);
-          if (activeJson?.success && Array.isArray(activeJson.data)) {
-            activeEmployeesList = activeJson.data;
-          }
-        }
+        const totalSessionsCount = data.data.statistics?.totalSessions || list.length;
+        const baseEnriched = applyTrackingToSessions(list, [], todayIST);
 
-        const enriched = applyTrackingToSessions(list, activeEmployeesList, todayIST);
-        setEnrichedSessions(enriched);
+        // Render required session data immediately without waiting on secondary APIs
+        setEnrichedSessions(baseEnriched);
         setTotalPages(data.data.pagination?.pages || 1);
         setTotalRecords(data.data.pagination?.total || list.length);
+        setStatistics(computeSessionStatistics(baseEnriched, totalSessionsCount));
+        setLoading(false);
+        if (!silent) setRefreshing(false);
 
-        const sum = (arr, key) => arr.reduce((a, s) => a + (s[key] || 0), 0);
-        setStatistics({
-          totalSessions: data.data.statistics?.totalSessions || list.length,
-          totalWorkHours: (sum(enriched, 'totalWorkDuration') / 60).toFixed(2),
-          totalIdleHours: (sum(enriched, 'totalIdleTime') / 60).toFixed(2),
-          totalLunchHours: (sum(enriched, 'lunchDuration') / 60).toFixed(2),
-          totalTeaHours: (sum(enriched, 'teaDuration') / 60).toFixed(2),
-          totalBreakHours: (sum(enriched, 'totalBreakDuration') / 60).toFixed(2),
-          workingCount: enriched.filter((s) => s.status === 'working').length,
-          idleCount: enriched.filter((s) => s.status === 'idle').length,
-          onBreakCount: enriched.filter((s) =>
-            ['on_break', 'lunch_break', 'tea_break'].includes(s.status)
-          ).length,
-          completedCount: enriched.filter((s) => s.status === 'completed').length,
-        });
+        // Load secondary dropdown + badge count once after primary sessions load
+        if (!secondaryLoadedRef.current) {
+          secondaryLoadedRef.current = true;
+          const secondaryController = new AbortController();
+          secondaryAbortRef.current = secondaryController;
+          fetchEmployees(secondaryController.signal);
+          fetchPendingDelayCount();
+        }
+
+        // Non-blocking bulk live tracking merge only if today's active sessions exist
+        const hasActiveTodaySession =
+          statusFilter !== 'completed' &&
+          list.some(
+            (s) =>
+              formatDateIST(s.date) === todayIST &&
+              s.status !== 'completed' &&
+              !s.endTime
+          );
+
+        if (hasActiveTodaySession) {
+          fetch(`${API_BASE_URL}/work-session/active-employees`, {
+            headers,
+          })
+            .then((activeRes) => (activeRes.ok ? activeRes.json().catch(() => null) : null))
+            .then((activeJson) => {
+              if (requestId !== sessionsRequestRef.current) return;
+              if (activeJson?.success && Array.isArray(activeJson.data)) {
+                const liveEnriched = applyTrackingToSessions(list, activeJson.data, todayIST);
+                setEnrichedSessions(liveEnriched);
+                setStatistics(computeSessionStatistics(liveEnriched, totalSessionsCount));
+              }
+            })
+            .catch(() => {});
+        }
       } else if (!silent) {
         setEnrichedSessions([]);
         setError(data.message || 'Failed to load sessions');
       }
     } catch (err) {
       if (err.name === 'AbortError') return;
+      if (requestId !== sessionsRequestRef.current) return;
       console.error('Error fetching sessions:', err);
       if (!silent) {
         setError(err.message || 'Network error');
         setEnrichedSessions([]);
       }
     } finally {
-      if (!controller.signal.aborted) {
+      if (requestId === sessionsRequestRef.current) {
         setLoading(false);
         if (!silent) setRefreshing(false);
       }
     }
-  }, [currentPage, employeeFilter, statusFilter, dateRange.startDate, dateRange.endDate]);
+  }, [currentPage, employeeFilter, statusFilter, dateRange.startDate, dateRange.endDate, fetchEmployees, fetchPendingDelayCount]);
 
   useEffect(() => {
     fetchSessions();
-    return () => {
-      sessionsAbortRef.current?.abort();
-    };
   }, [fetchSessions]);
-
-  // ===== Pending delay request count (badge on the header button) =====
-  const fetchPendingDelayCount = useCallback(async () => {
-    if (!can("edit")) return;
-    try {
-      const data = await delayFetch('?status=pending&limit=1');
-      setPendingDelayCount(data.summary?.pending ?? data.pagination?.total ?? 0);
-    } catch (err) {
-      // the badge is optional; keep the last known value
-      console.error('Error fetching pending delay requests:', err);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!can("edit")) return undefined;
-    fetchPendingDelayCount();
-    const interval = setInterval(() => {
-      if (!document.hidden) fetchPendingDelayCount();
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [fetchPendingDelayCount]);
 
   const openDelayPanel = ({ sessionId = '', employeeId = '', title = '' } = {}) => {
     if (!can("edit")) return;
@@ -1045,8 +1054,7 @@ const WorkSessionHistory = () => {
 
       // The list endpoint may not include activityLogs for older sessions.
       const baseLogs = Array.isArray(selectedSession.activityLogs) ? selectedSession.activityLogs : [];
-      const hasIdleLogs = baseLogs.some(l => l?.type === 'idle_start' || l?.type === 'idle_end');
-      if (!hasIdleLogs) {
+      if (baseLogs.length === 0) {
         try {
           const res = await fetch(
             `${API_BASE_URL}/work-session/all-sessions/${selectedSession.employeeId}`,
@@ -1119,21 +1127,14 @@ const WorkSessionHistory = () => {
     return () => clearInterval(ticker);
   }, []);
 
-  // Refresh live work, idle, and break durations every 30 seconds (only when viewing today).
-  useEffect(() => {
-    if (!dateRangeIncludesToday) return undefined;
-    const interval = setInterval(() => {
-      if (!document.hidden) {
-        fetchSessions({ silent: true });
-      }
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [dateRangeIncludesToday, fetchSessions]);
-
   const handleSearch = () => {
+    const dateChanged =
+      draftDateRange.startDate !== dateRange.startDate ||
+      draftDateRange.endDate !== dateRange.endDate;
+    setDateRange({ ...draftDateRange });
     if (currentPage !== 1) {
       setCurrentPage(1);
-    } else {
+    } else if (!dateChanged) {
       fetchSessions();
     }
   };
@@ -1144,10 +1145,12 @@ const WorkSessionHistory = () => {
   };
 
   const resetFilters = () => {
+    const defaultRange = { startDate: today, endDate: today };
     setSearchTerm('');
     setEmployeeFilter('');
     setStatusFilter('');
-    setDateRange({ startDate: today, endDate: today });
+    setDraftDateRange(defaultRange);
+    setDateRange(defaultRange);
     setCurrentPage(1);
   };
 
@@ -1350,12 +1353,12 @@ const WorkSessionHistory = () => {
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">From Date</label>
                 <input type="date" className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-slate-50 text-xs"
-                  value={dateRange.startDate} onChange={e => { setDateRange(p => ({ ...p, startDate: e.target.value })); setCurrentPage(1); }} />
+                  value={draftDateRange.startDate} onChange={e => setDraftDateRange(p => ({ ...p, startDate: e.target.value }))} />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">To Date</label>
                 <input type="date" className="w-full h-10 px-3 border border-slate-200 rounded-xl bg-slate-50 text-xs"
-                  value={dateRange.endDate} onChange={e => { setDateRange(p => ({ ...p, endDate: e.target.value })); setCurrentPage(1); }} />
+                  value={draftDateRange.endDate} onChange={e => setDraftDateRange(p => ({ ...p, endDate: e.target.value }))} />
               </div>
             </div>
 
